@@ -397,6 +397,15 @@ const EN_TRANSLATIONS = {
       'No saved scans yet. Click "Run Security Scan" above to record an audit report to your account.',
     openTelemetry: 'Open Telemetry',
     clearCachedDrafts: 'Clear Cached Drafts',
+    liveUpdateOn: 'Live Update',
+    liveUpdatePaused: 'Live Paused',
+    nextRefreshPrefix: 'Next refresh in',
+    updatedPrefix: 'Updated',
+    exportReport: 'Export Report',
+    liveChangePrefix: 'Live security change detected:',
+    httpPolicyTitle: 'HTTP Security Headers & Policy',
+    httpPolicyDesc:
+      'Response headers enforce MIME protection, strict referrer privacy, hardware permission lockdown, and hide server fingerprints.',
   },
   dashboard: {
     title: 'Live Operations Dashboard',
@@ -928,6 +937,15 @@ const MY_TRANSLATIONS: TranslationSet = {
       'သိမ်းဆည်းထားသော စစ်ဆေးမှုမှတ်တမ်း မရှိသေးပါ။ အထက်ပါ "လုံခြုံရေး စစ်ဆေးရန်" ခလုတ်ကို နှိပ်ပါ။',
     openTelemetry: 'စောင့်ကြည့်မှုဖွင့်ရန်',
     clearCachedDrafts: 'မူကြမ်းကတ်ရှ် ရှင်းရန်',
+    liveUpdateOn: 'တိုက်ရိုက်မွမ်းမံမှု',
+    liveUpdatePaused: 'တိုက်ရိုက်ရပ်ထား',
+    nextRefreshPrefix: 'ပြန်စစ်ရန်',
+    updatedPrefix: 'စစ်ဆေးပြီးချိန်',
+    exportReport: 'အစီရင်ခံစာ ထုတ်ယူရန်',
+    liveChangePrefix: 'လုံခြုံရေး အခြေအနေပြောင်းလဲမှု -',
+    httpPolicyTitle: 'HTTP လုံခြုံရေး ခေါင်းစဉ်နှင့် မူဝါဒ',
+    httpPolicyDesc:
+      'MIME ကာကွယ်မှု၊ Referrer ကိုယ်ရေးလုံခြုံမှုနှင့် စက်ပိုင်းဆိုင်ရာ ခွင့်ပြုချက်ကန့်သတ်မှုများကို ဆာဗာမှ အလိုအလျောက်ထိန်းချုပ်ထားပါသည်။',
   },
   dashboard: {
     title: 'တိုက်ရိုက် စောင့်ကြည့်မှု ဒက်ရှ်ဘုတ်',

@@ -57,7 +57,10 @@ interface WorkspaceToolsPanelProps {
 }
 
 function escapeCsvCell(value: string): string {
-  const safe = value.replace(/\r?\n/g, ' ');
+  let safe = value.replace(/[\r\n]+/g, ' ');
+  if (/^[=+\-@\t]/.test(safe.trimStart())) {
+    safe = `'${safe}`;
+  }
   if (/[",]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }

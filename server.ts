@@ -365,7 +365,19 @@ setInterval(() => {
 
 async function startServer() {
   const app = express();
-  app.use(express.json());
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '64kb' }));
+
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (req.path.startsWith('/api/')) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    }
+    next();
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, timestamp: Date.now() });
@@ -378,7 +390,14 @@ async function startServer() {
     });
   });
 
+  const MAX_SSE_CLIENTS = 100;
+
   app.get('/api/system/stream', (req, res) => {
+    if (sseClients.size >= MAX_SSE_CLIENTS) {
+      res.status(503).json({ error: 'Telemetry stream capacity reached' });
+      return;
+    }
+
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
@@ -404,7 +423,7 @@ async function startServer() {
     });
   });
 
-  app.get('/api/system/security-scan', (_req, res) => {
+  app.get('/api/system/security-scan', (req, res) => {
     const snap = sampleSystem();
     latestSnapshot = snap;
     const checks: Array<{
@@ -510,6 +529,19 @@ async function startServer() {
       detail: `${externalIfaces.length} non-loopback, ${loopbackIfaces.length} loopback interfaces · ${snap.activeTelemetryClients} SSE ${snap.activeTelemetryClients === 1 ? 'stream' : 'streams'}`,
     });
 
+    // 8. Express HTTP response policy & fingerprint suppression
+    const poweredByDisabled = app.get('x-powered-by') === false;
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').toLowerCase();
+    const isHttpsProxy = forwardedProto.includes('https') || req.hostname === 'localhost' || req.hostname === '127.0.0.1';
+    checks.push({
+      id: 'host-http-policy',
+      scope: 'host',
+      category: 'HTTP Policy Hardening',
+      title: 'Server Header & Transport Policy',
+      status: poweredByDisabled && isHttpsProxy ? 'passed' : 'warning',
+      detail: `${poweredByDisabled ? 'X-Powered-By stripped' : 'X-Powered-By exposed'} · nosniff, Referrer-Policy, Permissions-Policy, CORP active (${forwardedProto})`,
+    });
+
     res.json({
       scannedAt: Date.now(),
       hostname: snap.hostname,
@@ -521,6 +553,10 @@ async function startServer() {
     });
   });
 
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found' });
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -530,9 +566,14 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    const indexHtmlPath = path.join(distPath, 'index.html');
+    app.use(express.static(distPath, { dotfiles: 'ignore', index: 'index.html' }));
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+      if (!fs.existsSync(indexHtmlPath)) {
+        res.status(503).json({ error: 'Application bundle not found. Run npm run build before starting in production.' });
+        return;
+      }
+      res.sendFile(indexHtmlPath);
     });
   }
 

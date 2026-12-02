@@ -1,14 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   CheckCircle2,
+  Download,
   KeyRound,
   Lock,
+  Pause,
+  Play,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  X,
 } from 'lucide-react';
 import { formatRelativeTime, formatTimeClock } from '@/src/lib/formatters';
 import { useLanguage, type TranslationSet } from '@/src/lib/i18n';
@@ -17,6 +21,7 @@ import {
   countCachedTaskDrafts,
   executeDeviceSecurityAudit,
   findStaleDevices,
+  subscribePermissionChanges,
   type ExecutedSecurityAudit,
 } from '@/src/lib/securityScan';
 import type {
@@ -54,6 +59,8 @@ interface SecurityScanViewProps {
 
 type FindingsFilter = 'all' | 'issues' | 'passed';
 type ScopeFilter = 'all' | SecurityCheckScope;
+
+const LIVE_REFRESH_INTERVAL_SEC = 10;
 
 function getStatusDisplay(status: SecurityCheckStatus, t: TranslationSet) {
   if (status === 'critical') {
@@ -112,11 +119,18 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
   const [audit, setAudit] = useState<ExecutedSecurityAudit | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanStage, setScanStage] = useState<string>('');
+  const [liveUpdateEnabled, setLiveUpdateEnabled] = useState(true);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nextRefreshSec, setNextRefreshSec] = useState<number>(LIVE_REFRESH_INTERVAL_SEC);
   const [findingsFilter, setFindingsFilter] = useState<FindingsFilter>('all');
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('all');
   const [draftCount, setDraftCount] = useState<number>(() => countCachedTaskDrafts());
   const [revokingStale, setRevokingStale] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [liveAlert, setLiveAlert] = useState<{
+    message: string;
+    tone: 'warning' | 'nominal';
+  } | null>(null);
 
   const cpuPct = snapshot?.cpu.usagePercent ?? 0;
   const memPct = snapshot?.memory.usedPercent ?? 0;
@@ -127,10 +141,25 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
     [userSignedIn, devices, currentDeviceId]
   );
 
+  const inFlightRef = useRef(false);
+  const liveEnabledRef = useRef(liveUpdateEnabled);
+  liveEnabledRef.current = liveUpdateEnabled;
+  const prevPostureRef = useRef<{
+    overallStatus: ExecutedSecurityAudit['overallStatus'];
+    warningChecks: number;
+    criticalChecks: number;
+  } | null>(null);
+  const reactiveBootRef = useRef(false);
+
   const runScan = useCallback(
-    async (persistToAccount: boolean) => {
-      setScanning(true);
-      setActionNotice(null);
+    async (persistToAccount: boolean, silent = false) => {
+      if (inFlightRef.current && silent) return;
+      inFlightRef.current = true;
+      if (!silent) {
+        setScanning(true);
+        setActionNotice(null);
+      }
+
       try {
         const result = await executeDeviceSecurityAudit({
           userSignedIn,
@@ -142,10 +171,37 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
           memPercent: memPct,
           cpuThreshold: thresholds.cpuWarning,
           memThreshold: thresholds.memWarning,
-          onProgress: (stage) => setScanStage(stage),
+          onProgress: silent ? undefined : (stage) => setScanStage(stage),
         });
+
+        const prev = prevPostureRef.current;
+        if (
+          silent &&
+          prev &&
+          (prev.overallStatus !== result.overallStatus ||
+            prev.warningChecks !== result.warningChecks ||
+            prev.criticalChecks !== result.criticalChecks)
+        ) {
+          const degraded =
+            result.criticalChecks > prev.criticalChecks ||
+            result.warningChecks > prev.warningChecks ||
+            (prev.overallStatus === 'protected' && result.overallStatus !== 'protected');
+          setLiveAlert({
+            message: `${t.security.liveChangePrefix} ${result.summary}`,
+            tone: degraded ? 'warning' : 'nominal',
+          });
+        }
+
+        prevPostureRef.current = {
+          overallStatus: result.overallStatus,
+          warningChecks: result.warningChecks,
+          criticalChecks: result.criticalChecks,
+        };
+
         setAudit(result);
         setDraftCount(countCachedTaskDrafts());
+        setNextRefreshSec(LIVE_REFRESH_INTERVAL_SEC);
+        setNowMs(Date.now());
 
         if (persistToAccount && userSignedIn && emailVerified) {
           setScanStage('Syncing scan audit report to account');
@@ -162,8 +218,11 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
           setActionNotice('Local and host security scan completed.');
         }
       } finally {
-        setScanning(false);
-        setScanStage('');
+        inFlightRef.current = false;
+        if (!silent) {
+          setScanning(false);
+          setScanStage('');
+        }
       }
     },
     [
@@ -177,14 +236,55 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
       thresholds.cpuWarning,
       thresholds.memWarning,
       onRecordScan,
+      t.security.liveChangePrefix,
     ]
   );
 
-  // Run an initial passive posture audit when opening the Security module
+  const runScanRef = useRef(runScan);
+  runScanRef.current = runScan;
+
+  // Initial audit + live browser permission listener
   useEffect(() => {
-    void runScan(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void runScanRef.current(false, false);
+
+    const unsubscribePermissions = subscribePermissionChanges(() => {
+      if (liveEnabledRef.current) {
+        void runScanRef.current(false, true);
+      }
+    });
+
+    return () => {
+      unsubscribePermissions();
+    };
   }, []);
+
+  // 1-second live clock & 10-second live background refresh cycle
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+      if (!liveEnabledRef.current) return;
+
+      setNextRefreshSec((prev) => {
+        if (prev <= 1) {
+          void runScanRef.current(false, true);
+          return LIVE_REFRESH_INTERVAL_SEC;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Reactive live update when connectivity, auth state, device count, or telemetry threshold posture changes
+  useEffect(() => {
+    if (!reactiveBootRef.current) {
+      reactiveBootRef.current = true;
+      return;
+    }
+    if (!liveEnabledRef.current) return;
+    void runScanRef.current(false, true);
+  }, [clientDevice.online, userSignedIn, emailVerified, telemetryAlert, devices.length]);
 
   const handleClearDrafts = () => {
     const cleared = clearCachedTaskDrafts();
@@ -194,7 +294,7 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
         ? `Removed ${cleared} cached task ${cleared === 1 ? 'draft' : 'drafts'} from local browser storage.`
         : 'No cached task drafts found.'
     );
-    void runScan(false);
+    void runScan(false, true);
   };
 
   const handleRevokeStale = async () => {
@@ -205,10 +305,46 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
       setActionNotice(
         `Removed ${staleDevices.length} inactive or offline device ${staleDevices.length === 1 ? 'session' : 'sessions'}.`
       );
-      void runScan(false);
+      void runScan(false, true);
     } finally {
       setRevokingStale(false);
     }
+  };
+
+  const handleExportReport = () => {
+    if (!audit) return;
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      scannedAt: new Date(audit.scannedAt).toISOString(),
+      overallStatus: audit.overallStatus,
+      summary: audit.summary,
+      counts: {
+        passed: audit.passedChecks,
+        warning: audit.warningChecks,
+        critical: audit.criticalChecks,
+        total: audit.totalChecks,
+      },
+      device: {
+        deviceName: clientDevice.deviceName,
+        browser: clientDevice.browser,
+        platform: clientDevice.platform,
+        online: clientDevice.online,
+      },
+      httpHeaders: audit.httpHeaders,
+      permissions: audit.permissions,
+      checks: audit.checks,
+    };
+
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `cadence-security-audit-${audit.scannedAt}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setActionNotice('Exported sanitized security audit report (JSON).');
   };
 
   const filteredChecks = useMemo(() => {
@@ -221,11 +357,20 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
     });
   }, [audit, findingsFilter, scopeFilter]);
 
+  const httpPolicyActive = Boolean(
+    audit?.httpHeaders &&
+      audit.httpHeaders.nosniff &&
+      audit.httpHeaders.referrerPolicy &&
+      audit.httpHeaders.permissionsPolicy &&
+      audit.httpHeaders.poweredByHidden
+  );
+
   const activeSafeguardsCount =
     (typeof window !== 'undefined' && window.isSecureContext ? 1 : 0) +
     (userSignedIn && emailVerified ? 1 : 0) +
     (!telemetryAlert ? 1 : 0) +
-    (draftCount === 0 ? 1 : 0);
+    (draftCount === 0 ? 1 : 0) +
+    (httpPolicyActive ? 1 : 0);
 
   const postureText =
     audit?.overallStatus === 'at_risk'
@@ -247,13 +392,38 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header & Primary Action */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      {/* Header & Live Update Controls */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-100 font-display tracking-tight">
             {t.security.title}
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  liveUpdateEnabled ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500'
+                }`}
+              />
+              {liveUpdateEnabled ? t.security.liveUpdateOn : t.security.liveUpdatePaused}
+            </span>
+            {audit && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums">
+                  {t.security.updatedPrefix} {formatRelativeTime(new Date(audit.scannedAt), nowMs)}
+                </span>
+              </>
+            )}
+            {liveUpdateEnabled && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums">
+                  {t.security.nextRefreshPrefix} {nextRefreshSec}s
+                </span>
+              </>
+            )}
+            <span aria-hidden="true">·</span>
             <span>{clientDevice.deviceName}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono">
@@ -268,18 +438,75 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void runScan(true)}
-          disabled={scanning}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
-          {scanning ? t.security.scanning : t.security.runScan}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            aria-pressed={liveUpdateEnabled}
+            onClick={() => {
+              setLiveUpdateEnabled((prev) => {
+                const next = !prev;
+                if (next) setNextRefreshSec(LIVE_REFRESH_INTERVAL_SEC);
+                return next;
+              });
+            }}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap"
+          >
+            {liveUpdateEnabled ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            {liveUpdateEnabled ? t.security.liveUpdateOn : t.security.liveUpdatePaused}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportReport}
+            disabled={!audit}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            {t.security.exportReport}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void runScan(true, false)}
+            disabled={scanning}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
+            {scanning ? t.security.scanning : t.security.runScan}
+          </button>
+        </div>
       </div>
 
-      {/* Live Scan Progress or Notice */}
+      {/* Live Posture Change Banner */}
+      {liveAlert && (
+        <div
+          role="status"
+          className={`flex items-center justify-between gap-3 px-4 py-3 border rounded-xl text-xs ${
+            liveAlert.tone === 'warning'
+              ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+              : 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            {liveAlert.tone === 'warning' ? (
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            )}
+            <span className="truncate">{liveAlert.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLiveAlert(null)}
+            aria-label="Dismiss live security alert"
+            className="p-1 rounded-md hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Manual Scan Progress or Action Notice */}
       {(scanning || actionNotice) && (
         <div
           role="status"
@@ -293,6 +520,16 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
             )}
             <span>{scanning ? scanStage || 'Evaluating device and host security controls...' : actionNotice}</span>
           </div>
+          {!scanning && actionNotice && (
+            <button
+              type="button"
+              onClick={() => setActionNotice(null)}
+              aria-label="Dismiss notice"
+              className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-md shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       )}
 
@@ -317,10 +554,10 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
             <Lock className="w-4 h-4 text-slate-400" />
           </div>
           <div className="text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-            {activeSafeguardsCount} / 4
+            {activeSafeguardsCount} / 5
           </div>
           <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-            {userSignedIn ? 'Account isolation & telemetry guard' : 'Local transport guard active'}
+            {userSignedIn ? 'Account isolation, headers & telemetry guard' : 'Transport & HTTP header guard active'}
           </div>
         </div>
 
@@ -351,13 +588,15 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
           </div>
           <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 truncate">
             {latestSyncedScan
-              ? `${formatRelativeTime(latestSyncedScan.createdAt)} · ${latestSyncedScan.deviceName}`
-              : 'Local posture snapshot'}
+              ? `${formatRelativeTime(latestSyncedScan.createdAt, nowMs)} · ${latestSyncedScan.deviceName}`
+              : audit
+                ? `${formatRelativeTime(new Date(audit.scannedAt), nowMs)} · Live posture`
+                : 'Initializing audit'}
           </div>
         </div>
       </div>
 
-      {/* Smart Protection Information + Browser Sensor Permissions */}
+      {/* Smart Protection Safeguards + Browser Sensor Permissions */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <section className="lg:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
@@ -495,6 +734,31 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
                   {t.security.clearCachedDrafts}
                 </button>
               )}
+            </div>
+
+            {/* Safeguard 5: HTTP Security Headers & Origin Policy */}
+            <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    {t.security.httpPolicyTitle}
+                  </span>
+                  <span
+                    className={`text-xs font-medium ${
+                      httpPolicyActive
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  >
+                    {httpPolicyActive ? 'Enforced' : audit ? t.security.attentionStatus : t.security.scanning}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-mono">
+                  {audit?.httpHeaders
+                    ? `${audit.httpHeaders.nosniff ? 'nosniff' : 'mime-unrestricted'} · Referrer-Policy (${audit.httpHeaders.referrerPolicy ?? 'unset'}) · Permissions-Policy · CORP (${audit.httpHeaders.corp ?? 'unset'})`
+                    : t.security.httpPolicyDesc}
+                </p>
+              </div>
             </div>
           </div>
         </section>
@@ -709,7 +973,7 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
                       </span>
                       <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
                       <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                        {formatRelativeTime(scan.createdAt)}
+                        {formatRelativeTime(scan.createdAt, nowMs)}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 truncate">{scan.summary}</p>

@@ -59,16 +59,26 @@ export function useRealtimeWorkspace() {
   }
 
   // Ensure /users/{uid} exists before writing or reading subcollections
-  const ensureUserProfile = useCallback(async (firebaseUser: User): Promise<void> => {
+  const ensureUserProfile = useCallback(async (firebaseUser: User): Promise<boolean> => {
+    const email = sanitizeString(firebaseUser.email || '', BLUEPRINT_LIMITS.EMAIL_MAX_LEN);
+    if (email.length < 3) {
+      setAuthError('Signed-in account is missing a valid email address required for workspace sync.');
+      return false;
+    }
+    if (!firebaseUser.emailVerified) {
+      setAuthError('Your account email is not verified. Please verify your email before syncing workspace data.');
+      return false;
+    }
+
     const userPath = `users/${firebaseUser.uid}`;
     const userRef = doc(db, 'users', firebaseUser.uid);
     try {
       const snap = await getDoc(userRef);
       const displayName =
-        sanitizeString(firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'User', BLUEPRINT_LIMITS.DISPLAY_NAME_MAX_LEN) ||
+        sanitizeString(firebaseUser.displayName || email.split('@')[0] || 'User', BLUEPRINT_LIMITS.DISPLAY_NAME_MAX_LEN) ||
         'User';
-      const email = sanitizeString(firebaseUser.email || '', BLUEPRINT_LIMITS.EMAIL_MAX_LEN);
-      const photoURL = sanitizeString(firebaseUser.photoURL || '', BLUEPRINT_LIMITS.PHOTO_URL_MAX_LEN);
+      const rawPhoto = sanitizeString(firebaseUser.photoURL || '', BLUEPRINT_LIMITS.PHOTO_URL_MAX_LEN);
+      const photoURL = rawPhoto.startsWith('https://') ? rawPhoto : '';
 
       if (!snap.exists()) {
         await setDoc(userRef, {
@@ -94,12 +104,15 @@ export function useRealtimeWorkspace() {
           });
         }
       }
+      setAuthError(null);
+      return true;
     } catch (error) {
       try {
         handleFirestoreError(error, OperationType.WRITE, userPath);
       } catch (wrapped) {
         setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
       }
+      return false;
     }
   }, []);
 
@@ -162,9 +175,16 @@ export function useRealtimeWorkspace() {
 
       setLoadingTasks(true);
       setSyncState(navigator.onLine ? 'syncing' : 'offline');
-      await ensureUserProfile(nextUser);
+      const profileOk = await ensureUserProfile(nextUser);
+      if (!profileOk || auth.currentUser?.uid !== nextUser.uid) {
+        setLoadingTasks(false);
+        if (!profileOk) setSyncState('signed_out');
+        return;
+      }
       await syncCurrentDevice(nextUser, navigator.onLine);
-      setProfileReady(true);
+      if (auth.currentUser?.uid === nextUser.uid) {
+        setProfileReady(true);
+      }
     });
 
     return () => unsub();
@@ -523,15 +543,31 @@ export function useRealtimeWorkspace() {
       const devicePath = `users/${user.uid}/devices/${info.deviceId}`;
       const deviceRef = doc(db, 'users', user.uid, 'devices', info.deviceId);
       try {
-        await updateDoc(deviceRef, {
-          deviceName: cleanName,
-          platform: info.platform,
-          browser: info.browser,
-          cpuCores: info.cpuCores,
-          memoryGB: info.memoryGB,
-          isOnline: navigator.onLine,
-          lastActiveAt: serverTimestamp(),
-        });
+        const snap = await getDoc(deviceRef);
+        if (!snap.exists()) {
+          await setDoc(deviceRef, {
+            id: info.deviceId,
+            ownerId: user.uid,
+            deviceName: cleanName,
+            platform: info.platform,
+            browser: info.browser,
+            cpuCores: info.cpuCores,
+            memoryGB: info.memoryGB,
+            isOnline: navigator.onLine,
+            createdAt: serverTimestamp(),
+            lastActiveAt: serverTimestamp(),
+          });
+        } else {
+          await updateDoc(deviceRef, {
+            deviceName: cleanName,
+            platform: info.platform,
+            browser: info.browser,
+            cpuCores: info.cpuCores,
+            memoryGB: info.memoryGB,
+            isOnline: navigator.onLine,
+            lastActiveAt: serverTimestamp(),
+          });
+        }
       } catch (error) {
         try {
           handleFirestoreError(error, OperationType.UPDATE, devicePath);

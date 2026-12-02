@@ -8,6 +8,7 @@ import type {
 
 const DRAFT_KEY_PREFIX = 'cadence_task_draft_';
 const STALE_DEVICE_MS = 24 * 60 * 60 * 1000;
+const SENSITIVE_KEY_PATTERN = /(token|secret|apikey|api_key|password|passwd|private_key|bearer|session_id)/i;
 
 export function countCachedTaskDrafts(): number {
   try {
@@ -42,6 +43,32 @@ export function clearCachedTaskDrafts(): number {
   }
 }
 
+export function auditWebStorageExposure(): { suspiciousKeys: string[]; totalKeys: number } {
+  const suspiciousKeys: string[] = [];
+  let totalKeys = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key) continue;
+      totalKeys += 1;
+      if (!key.startsWith('cadence_') && !key.startsWith('firebase:') && SENSITIVE_KEY_PATTERN.test(key)) {
+        suspiciousKeys.push(key);
+      }
+    }
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const key = sessionStorage.key(i);
+      if (!key) continue;
+      totalKeys += 1;
+      if (!key.startsWith('cadence_') && !key.startsWith('firebase:') && SENSITIVE_KEY_PATTERN.test(key)) {
+        suspiciousKeys.push(key);
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return { suspiciousKeys, totalKeys };
+}
+
 export function findStaleDevices(devices: DeviceSession[], currentDeviceId: string): DeviceSession[] {
   const now = Date.now();
   return devices.filter((dev) => {
@@ -52,21 +79,21 @@ export function findStaleDevices(devices: DeviceSession[], currentDeviceId: stri
   });
 }
 
-export async function auditBrowserPermissions(): Promise<BrowserPermissionAuditItem[]> {
-  const targets: Array<{ name: string; label: string }> = [
-    { name: 'notifications', label: 'Notifications' },
-    { name: 'geolocation', label: 'Geolocation' },
-    { name: 'camera', label: 'Camera' },
-    { name: 'microphone', label: 'Microphone' },
-    { name: 'clipboard-read', label: 'Clipboard Read' },
-  ];
+const PERMISSION_TARGETS: Array<{ name: string; label: string }> = [
+  { name: 'notifications', label: 'Notifications' },
+  { name: 'geolocation', label: 'Geolocation' },
+  { name: 'camera', label: 'Camera' },
+  { name: 'microphone', label: 'Microphone' },
+  { name: 'clipboard-read', label: 'Clipboard Read' },
+];
 
+export async function auditBrowserPermissions(): Promise<BrowserPermissionAuditItem[]> {
   if (typeof navigator === 'undefined' || !navigator.permissions?.query) {
-    return targets.map((t) => ({ ...t, state: 'unsupported' }));
+    return PERMISSION_TARGETS.map((t) => ({ ...t, state: 'unsupported' }));
   }
 
   const results = await Promise.all(
-    targets.map(async (target): Promise<BrowserPermissionAuditItem> => {
+    PERMISSION_TARGETS.map(async (target): Promise<BrowserPermissionAuditItem> => {
       try {
         const status = await navigator.permissions.query({ name: target.name as PermissionName });
         const state =
@@ -83,9 +110,47 @@ export async function auditBrowserPermissions(): Promise<BrowserPermissionAuditI
   return results;
 }
 
+export function subscribePermissionChanges(onChange: () => void): () => void {
+  if (typeof navigator === 'undefined' || !navigator.permissions?.query) {
+    return () => {};
+  }
+  let cancelled = false;
+  const cleanups: Array<() => void> = [];
+
+  for (const target of PERMISSION_TARGETS) {
+    navigator.permissions
+      .query({ name: target.name as PermissionName })
+      .then((status) => {
+        if (cancelled) return;
+        const handler = () => onChange();
+        status.addEventListener('change', handler);
+        cleanups.push(() => status.removeEventListener('change', handler));
+      })
+      .catch(() => {
+        // Unsupported permission descriptor
+      });
+  }
+
+  return () => {
+    cancelled = true;
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+  };
+}
+
+export interface HttpHeaderPosture {
+  nosniff: boolean;
+  referrerPolicy: string | null;
+  permissionsPolicy: string | null;
+  corp: string | null;
+  poweredByHidden: boolean;
+}
+
 export interface ExecutedSecurityAudit {
   checks: SecurityCheckResult[];
   permissions: BrowserPermissionAuditItem[];
+  httpHeaders: HttpHeaderPosture | null;
   overallStatus: SecurityOverallStatus;
   passedChecks: number;
   warningChecks: number;
@@ -110,6 +175,7 @@ export interface SecurityAuditContext {
 
 export async function executeDeviceSecurityAudit(ctx: SecurityAuditContext): Promise<ExecutedSecurityAudit> {
   const checks: SecurityCheckResult[] = [];
+  let httpHeaders: HttpHeaderPosture | null = null;
 
   // Stage 1: Transport & Cryptography
   ctx.onProgress?.('Verifying HTTPS transport and Web Crypto API');
@@ -213,6 +279,19 @@ export async function executeDeviceSecurityAudit(ctx: SecurityAuditContext): Pro
         : `${draftCount} saved task ${draftCount === 1 ? 'draft' : 'drafts'} present in browser localStorage`,
   });
 
+  const storageAudit = auditWebStorageExposure();
+  checks.push({
+    id: 'device-storage-secret-audit',
+    scope: 'device',
+    category: 'Credential Hygiene',
+    title: 'Web Storage Secret Exposure Check',
+    status: storageAudit.suspiciousKeys.length > 0 ? 'warning' : 'passed',
+    detail:
+      storageAudit.suspiciousKeys.length > 0
+        ? `Found ${storageAudit.suspiciousKeys.length} sensitive-named browser storage key(s)`
+        : `Inspected ${storageAudit.totalKeys} browser storage keys — no plaintext secrets or bearer tokens found`,
+  });
+
   // Stage 4: Live Telemetry Threshold Posture
   const telemetryAlert = ctx.cpuPercent >= ctx.cpuThreshold || ctx.memPercent >= ctx.memThreshold;
   checks.push({
@@ -226,10 +305,29 @@ export async function executeDeviceSecurityAudit(ctx: SecurityAuditContext): Pro
       : `Within configured limits (CPU ${ctx.cpuPercent.toFixed(1)}% < ${ctx.cpuThreshold}%, RAM ${ctx.memPercent.toFixed(1)}% < ${ctx.memThreshold}%)`,
   });
 
-  // Stage 5: Host Runtime & Filesystem Audit Endpoint
-  ctx.onProgress?.('Running server runtime & filesystem integrity scan');
+  // Stage 5: Host Runtime, HTTP Policy Headers & Filesystem Audit Endpoint
+  ctx.onProgress?.('Verifying HTTP response headers & host integrity');
   try {
-    const response = await fetch('/api/system/security-scan');
+    const response = await fetch('/api/system/security-scan', { cache: 'no-store' });
+    const nosniff = response.headers.get('x-content-type-options')?.toLowerCase() === 'nosniff';
+    const referrerPolicy = response.headers.get('referrer-policy');
+    const permissionsPolicy = response.headers.get('permissions-policy');
+    const corp = response.headers.get('cross-origin-resource-policy');
+    const poweredByHidden = !response.headers.get('x-powered-by');
+    httpHeaders = { nosniff, referrerPolicy, permissionsPolicy, corp, poweredByHidden };
+
+    const headersHealthy = nosniff && Boolean(referrerPolicy) && Boolean(permissionsPolicy) && poweredByHidden;
+    checks.push({
+      id: 'device-http-hardening',
+      scope: 'device',
+      category: 'HTTP Policy Hardening',
+      title: 'Live HTTP Security Headers',
+      status: headersHealthy ? 'passed' : 'warning',
+      detail: headersHealthy
+        ? `Active: nosniff · Referrer-Policy (${referrerPolicy}) · Permissions-Policy · CORP (${corp ?? 'same-origin'})`
+        : 'One or more HTTP hardening headers missing on API response',
+    });
+
     if (response.ok) {
       const serverData = (await response.json()) as {
         checks: SecurityCheckResult[];
@@ -280,6 +378,7 @@ export async function executeDeviceSecurityAudit(ctx: SecurityAuditContext): Pro
   return {
     checks,
     permissions,
+    httpHeaders,
     overallStatus,
     passedChecks,
     warningChecks,

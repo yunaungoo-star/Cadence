@@ -1,5 +1,5 @@
 import type { ClientDeviceInfo } from '@/src/types/app';
-import { BLUEPRINT_LIMITS, sanitizeDeviceName } from '@/src/lib/validation';
+import { BLUEPRINT_LIMITS, sanitizeDeviceName, sanitizeString } from '@/src/lib/validation';
 
 const DEVICE_ID_KEY = 'cadence_device_id';
 const DEVICE_NAME_KEY = 'cadence_device_name';
@@ -19,9 +19,10 @@ export function detectPlatform(): string {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
   const uaPlatform = nav.userAgentData?.platform;
   if (uaPlatform) {
-    return uaPlatform.slice(0, BLUEPRINT_LIMITS.DEVICE_PLATFORM_MAX_LEN);
+    const cleaned = sanitizeString(uaPlatform, BLUEPRINT_LIMITS.DEVICE_PLATFORM_MAX_LEN);
+    if (cleaned) return cleaned;
   }
-  const ua = navigator.userAgent;
+  const ua = navigator.userAgent || '';
   if (/Mac OS X|Macintosh/i.test(ua)) return 'macOS';
   if (/Windows/i.test(ua)) return 'Windows';
   if (/Android/i.test(ua)) return 'Android';
@@ -31,7 +32,7 @@ export function detectPlatform(): string {
 }
 
 export function detectBrowser(): string {
-  const ua = navigator.userAgent;
+  const ua = navigator.userAgent || '';
   if (/Edg\//i.test(ua)) return `Edge${extractMajorVersion(ua, /Edg\/(\d+)/i)}`;
   if (/OPR\//i.test(ua)) return `Opera${extractMajorVersion(ua, /OPR\/(\d+)/i)}`;
   if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) {
@@ -105,17 +106,24 @@ export function getClientDeviceInfo(): ClientDeviceInfo {
     timezone = 'UTC';
   }
 
-  const width = typeof window !== 'undefined' ? window.innerWidth : 0;
-  const height = typeof window !== 'undefined' ? window.innerHeight : 0;
-  const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 1;
+  const width = typeof window !== 'undefined' && Number.isFinite(window.innerWidth) ? Math.max(0, Math.round(window.innerWidth)) : 0;
+  const height = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? Math.max(0, Math.round(window.innerHeight)) : 0;
+  const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? Math.max(0.5, window.devicePixelRatio) : 1;
+
+  const rawCores = typeof navigator.hardwareConcurrency === 'number' && Number.isFinite(navigator.hardwareConcurrency)
+    ? Math.round(navigator.hardwareConcurrency)
+    : 0;
+  const rawMemory = typeof nav.deviceMemory === 'number' && Number.isFinite(nav.deviceMemory)
+    ? nav.deviceMemory
+    : 0;
 
   return {
     deviceId: getOrCreateDeviceId(),
     deviceName: getSavedDeviceName(),
-    platform: detectPlatform().slice(0, BLUEPRINT_LIMITS.DEVICE_PLATFORM_MAX_LEN),
-    browser: detectBrowser().slice(0, BLUEPRINT_LIMITS.DEVICE_BROWSER_MAX_LEN),
-    cpuCores: typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 0,
-    memoryGB: typeof nav.deviceMemory === 'number' ? nav.deviceMemory : 0,
+    platform: sanitizeString(detectPlatform(), BLUEPRINT_LIMITS.DEVICE_PLATFORM_MAX_LEN) || 'Unknown OS',
+    browser: sanitizeString(detectBrowser(), BLUEPRINT_LIMITS.DEVICE_BROWSER_MAX_LEN) || 'Web Browser',
+    cpuCores: Math.min(1024, Math.max(0, rawCores)),
+    memoryGB: Math.min(4096, Math.max(0, rawMemory)),
     online: navigator.onLine,
     jsHeapUsedBytes: perf.memory ? perf.memory.usedJSHeapSize : null,
     jsHeapLimitBytes: perf.memory ? perf.memory.jsHeapSizeLimit : null,
@@ -123,7 +131,7 @@ export function getClientDeviceInfo(): ClientDeviceInfo {
     pixelRatio: Number(dpr.toFixed(2)),
     timezone,
     connectionType: conn?.effectiveType ? conn.effectiveType.toUpperCase() : null,
-    downlinkMbps: typeof conn?.downlink === 'number' ? Number(conn.downlink.toFixed(1)) : null,
-    rttMs: typeof conn?.rtt === 'number' ? Math.round(conn.rtt) : null,
+    downlinkMbps: typeof conn?.downlink === 'number' && Number.isFinite(conn.downlink) ? Number(conn.downlink.toFixed(1)) : null,
+    rttMs: typeof conn?.rtt === 'number' && Number.isFinite(conn.rtt) ? Math.round(conn.rtt) : null,
   };
 }

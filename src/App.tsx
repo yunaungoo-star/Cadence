@@ -69,11 +69,7 @@ function CadenceWorkspace() {
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', theme === 'dark');
-    if (adaptiveTheme.palette === 'cobalt') {
-      root.removeAttribute('data-cadence-palette');
-    } else {
-      root.setAttribute('data-cadence-palette', adaptiveTheme.palette);
-    }
+    root.setAttribute('data-cadence-palette', adaptiveTheme.palette);
     try {
       localStorage.setItem(THEME_APPEARANCE_KEY, theme);
       localStorage.setItem(THEME_PRESET_KEY, themePreset);
@@ -157,9 +153,9 @@ function CadenceWorkspace() {
           : t.nav.moodCalm;
 
   return (
-    <div className="min-h-screen cadence-ambient-shell bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="min-h-screen cadence-frame-shell text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Top Bar: 3-Zone Contract without duplicate nav tabs */}
-      <header className="sticky top-0 z-30 h-16 px-4 sm:px-6 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-8 transition-colors">
+      <header className="sticky top-0 z-30 h-16 px-4 sm:px-6 cadence-frame-header backdrop-blur-md border-b flex items-center justify-between gap-8">
         {/* Zone 1: Single-element wordmark */}
         <div className="flex items-center gap-3 shrink-0">
           <button
@@ -227,8 +223,8 @@ function CadenceWorkspace() {
         {/* Desktop Sidebar & Mobile Drawer */}
         <aside
           className={`${
-            mobileMenuOpen ? 'fixed inset-y-16 left-0 z-40 flex shadow-lg' : 'hidden'
-          } lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:overflow-y-auto lg:flex flex-col justify-between w-64 shrink-0 bg-slate-50 dark:bg-slate-950 lg:bg-transparent border-r border-slate-200 dark:border-slate-800 p-4 sm:p-5 gap-6`}
+            mobileMenuOpen ? 'fixed inset-y-16 left-0 z-40 flex shadow-lg cadence-frame-sidebar-mobile' : 'hidden'
+          } lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:overflow-y-auto lg:flex flex-col justify-between w-64 shrink-0 lg:bg-transparent border-r cadence-frame-sidebar p-4 sm:p-5 gap-6`}
         >
           <div className="space-y-5">
             <nav className="space-y-1" aria-label="Workspace sections">
@@ -380,7 +376,7 @@ function CadenceWorkspace() {
             {workspace.user && (
               <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
                 <div className="flex items-center gap-2.5 px-1">
-                  {workspace.user.photoURL ? (
+                  {workspace.user.photoURL && workspace.user.photoURL.startsWith('https://') ? (
                     <img
                       src={workspace.user.photoURL}
                       alt={workspace.user.displayName || 'Account avatar'}
@@ -415,7 +411,7 @@ function CadenceWorkspace() {
         </aside>
 
         {/* Main Viewport */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8">
+        <main className="flex-1 min-w-0 cadence-frame-main lg:border-r p-4 sm:p-6 lg:p-8">
           {workspace.authError && (
             <div
               role="alert"

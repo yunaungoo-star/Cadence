@@ -543,6 +543,11 @@ export function useRealtimeWorkspace() {
     [user, profileReady],
   );
 
+  const refreshDeviceHeartbeat = useCallback(async (): Promise<void> => {
+    if (!user || !profileReady) return;
+    await syncCurrentDevice(user, navigator.onLine);
+  }, [user, profileReady, syncCurrentDevice]);
+
   const removeDeviceSession = useCallback(
     async (deviceId: string): Promise<void> => {
       if (!user) return;
@@ -639,6 +644,7 @@ export function useRealtimeWorkspace() {
     toggleTaskArchive,
     deleteTask,
     renameCurrentDevice,
+    refreshDeviceHeartbeat,
     removeDeviceSession,
     recordSecurityScan,
     deleteSecurityScan,

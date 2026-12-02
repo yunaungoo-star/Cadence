@@ -13,10 +13,8 @@ import {
   Circle,
   Clock,
   Columns3,
-  Cpu,
   Edit3,
   GripVertical,
-  Languages,
   LayoutList,
   Minus,
   Plus,
@@ -27,19 +25,14 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { HardwareToolsPanel } from '@/src/components/HardwareToolsPanel';
 import { TasksGuidePanel, type TasksGuideTab } from '@/src/components/TasksGuidePanel';
 import { WorkspaceToolsPanel } from '@/src/components/WorkspaceToolsPanel';
 import { useFocusTimer } from '@/src/hooks/useFocusTimer';
-import type { TelemetryThresholds } from '@/src/hooks/useSystemTelemetry';
 import { formatRelativeTime } from '@/src/lib/formatters';
 import { useLanguage, type TranslationSet } from '@/src/lib/i18n';
 import { BLUEPRINT_LIMITS, validateTaskTitle } from '@/src/lib/validation';
 import type {
-  ClientDeviceInfo,
-  SecurityOverallStatus,
   SyncConnectionState,
-  SystemSnapshot,
   TaskDraft,
   TaskItem,
   TaskPriority,
@@ -56,12 +49,6 @@ interface TasksWorkspaceProps {
   categories: string[];
   onlineDeviceCount?: number;
   totalDeviceCount?: number;
-  latestScanStatus?: SecurityOverallStatus | null;
-  snapshot?: SystemSnapshot | null;
-  telemetryStreamStatus?: 'connecting' | 'live' | 'paused' | 'error';
-  telemetryPaused?: boolean;
-  telemetryThresholds?: TelemetryThresholds;
-  clientDevice?: ClientDeviceInfo;
   onSignIn: () => Promise<void>;
   onCreateTask: (draft: TaskDraft) => Promise<void>;
   onUpdateStatus: (taskId: string, status: TaskStatus) => Promise<void>;
@@ -69,10 +56,6 @@ interface TasksWorkspaceProps {
   onDeleteTask: (taskId: string) => Promise<void>;
   onOpenEditor: (task: TaskItem | null) => void;
   onOpenDevices?: () => void;
-  onOpenSecurity?: () => void;
-  onToggleTelemetryPause?: () => void;
-  onUpdateTelemetryThresholds?: (next: TelemetryThresholds) => void;
-  onOpenSystemMonitor?: () => void;
 }
 
 type ViewMode = 'list' | 'board';
@@ -216,12 +199,6 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
   categories,
   onlineDeviceCount = 1,
   totalDeviceCount = 1,
-  latestScanStatus = null,
-  snapshot = null,
-  telemetryStreamStatus = 'connecting',
-  telemetryPaused = false,
-  telemetryThresholds = { cpuWarning: 75, memWarning: 80 },
-  clientDevice,
   onSignIn,
   onCreateTask,
   onUpdateStatus,
@@ -229,10 +206,6 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
   onDeleteTask,
   onOpenEditor,
   onOpenDevices,
-  onOpenSecurity,
-  onToggleTelemetryPause,
-  onUpdateTelemetryThresholds,
-  onOpenSystemMonitor,
 }) => {
   const { language, setLanguage, t } = useLanguage();
   const [quickTitle, setQuickTitle] = useState('');
@@ -260,7 +233,6 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
   const [undoArchiveTask, setUndoArchiveTask] = useState<{ id: string; title: string } | null>(null);
   const [showGuide, setShowGuide] = useState(false);
   const [guideTab, setGuideTab] = useState<TasksGuideTab>('creating');
-  const [showHardwareTools, setShowHardwareTools] = useState(false);
   const [showWorkspaceTools, setShowWorkspaceTools] = useState(false);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null);
@@ -274,7 +246,6 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
 
   const openGuideAt = (tab: TasksGuideTab) => {
     setGuideTab(tab);
-    setShowHardwareTools(false);
     setShowWorkspaceTools(false);
     setShowGuide(true);
   };
@@ -612,7 +583,7 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">
           <div className="inline-flex items-center gap-2">
             {syncState === 'synced' && <span className="w-2 h-2 rounded-full bg-emerald-500" aria-hidden="true" />}
             {syncState === 'syncing' && <span className="w-2 h-2 rounded-full bg-amber-500" aria-hidden="true" />}
@@ -620,37 +591,13 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
             <span>{syncSummary}</span>
           </div>
 
-          {onOpenSecurity && (
-            <>
-              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-              <button
-                type="button"
-                onClick={onOpenSecurity}
-                className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>
-                  {latestScanStatus === 'at_risk'
-                    ? t.tasks.securityAlert
-                    : latestScanStatus === 'attention'
-                      ? t.tasks.securityReview
-                      : t.tasks.ownerIsolated}
-                </span>
-              </button>
-            </>
-          )}
-
-          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
           <button
             type="button"
             aria-expanded={showWorkspaceTools}
             onClick={() => {
               setShowWorkspaceTools((prev) => {
                 const next = !prev;
-                if (next) {
-                  setShowHardwareTools(false);
-                  setShowGuide(false);
-                }
+                if (next) setShowGuide(false);
                 return next;
               });
             }}
@@ -673,58 +620,13 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
             )}
           </button>
 
-          {clientDevice && onToggleTelemetryPause && onUpdateTelemetryThresholds && (
-            <>
-              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-              <button
-                type="button"
-                aria-expanded={showHardwareTools}
-                onClick={() => {
-                  setShowHardwareTools((prev) => {
-                    const next = !prev;
-                    if (next) {
-                      setShowWorkspaceTools(false);
-                      setShowGuide(false);
-                    }
-                    return next;
-                  });
-                }}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                  showHardwareTools
-                    ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-700'
-                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Cpu
-                  className={`w-3.5 h-3.5 ${
-                    snapshot &&
-                    (snapshot.cpu.usagePercent >= telemetryThresholds.cpuWarning ||
-                      snapshot.memory.usedPercent >= telemetryThresholds.memWarning)
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : ''
-                  }`}
-                />
-                <span>{t.tasks.hardwareTools}</span>
-                {snapshot && (
-                  <span className="hidden sm:inline font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
-                    · {snapshot.cpu.usagePercent.toFixed(0)}% CPU / {snapshot.memory.usedPercent.toFixed(0)}% RAM
-                  </span>
-                )}
-              </button>
-            </>
-          )}
-
-          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
           <button
             type="button"
             aria-expanded={showGuide}
             onClick={() => {
               setShowGuide((prev) => {
                 const next = !prev;
-                if (next) {
-                  setShowWorkspaceTools(false);
-                  setShowHardwareTools(false);
-                }
+                if (next) setShowWorkspaceTools(false);
                 return next;
               });
             }}
@@ -737,38 +639,6 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
             <BookOpen className="w-3.5 h-3.5" />
             <span>{showGuide ? t.tasks.hideGuide : t.tasks.userGuide}</span>
           </button>
-
-          <div
-            role="group"
-            aria-label={t.nav.languageLabel}
-            className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shrink-0"
-          >
-            <Languages className="w-3.5 h-3.5 ml-1.5 mr-0.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={() => setLanguage('en')}
-              aria-pressed={language === 'en'}
-              className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                language === 'en'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              EN
-            </button>
-            <button
-              type="button"
-              onClick={() => setLanguage('my')}
-              aria-pressed={language === 'my'}
-              className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                language === 'my'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              {t.nav.myanmar}
-            </button>
-          </div>
         </div>
       </div>
 
@@ -784,22 +654,6 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
           onToggleArchive={onToggleArchive}
           onDeleteTask={onDeleteTask}
           onClose={() => setShowWorkspaceTools(false)}
-        />
-      )}
-
-      {/* System Hardware Tools Panel */}
-      {showHardwareTools && clientDevice && onToggleTelemetryPause && onUpdateTelemetryThresholds && (
-        <HardwareToolsPanel
-          snapshot={snapshot}
-          streamStatus={telemetryStreamStatus}
-          isPaused={telemetryPaused}
-          thresholds={telemetryThresholds}
-          clientDevice={clientDevice}
-          onTogglePause={onToggleTelemetryPause}
-          onUpdateThresholds={onUpdateTelemetryThresholds}
-          onCreateTask={onCreateTask}
-          onOpenSystemMonitor={onOpenSystemMonitor}
-          onClose={() => setShowHardwareTools(false)}
         />
       )}
 
@@ -1038,24 +892,21 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
               className="w-28 px-3 py-2 min-h-[40px] text-xs bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
 
-            <input
-              type="date"
-              aria-label={t.editor.dueDateLabel}
-              value={quickDueDate}
-              onChange={(e) => setQuickDueDate(e.target.value)}
-              className="px-3 py-2 min-h-[40px] text-xs font-mono bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-            />
-
             <button
               type="button"
+              aria-expanded={showQuickNotes}
               onClick={() => setShowQuickNotes((prev) => !prev)}
               className={`px-3 py-2 min-h-[40px] text-xs font-medium border rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                showQuickNotes
+                showQuickNotes || quickDueDate || quickNotes.trim()
                   ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border-slate-300 dark:border-slate-600'
                   : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
-              {showQuickNotes ? t.tasks.hideNotes : t.tasks.addNotes}
+              {showQuickNotes
+                ? t.tasks.hideNotes
+                : quickDueDate
+                  ? `${t.tasks.addNotes} · ${quickDueDate}`
+                  : t.tasks.addNotes}
             </button>
 
             <button
@@ -1069,65 +920,74 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400">
-            <span>{t.tasks.quickDueDate}</span>
-            <button
-              type="button"
-              onClick={() => setQuickDueDate(todayIso)}
-              className={`px-2 py-0.5 rounded border transition-colors ${
-                quickDueDate === todayIso
-                  ? 'border-blue-600 text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40'
-                  : 'border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              {t.tasks.today}
-            </button>
-            <button
-              type="button"
-              onClick={() => setQuickDueDate(tomorrowIso)}
-              className={`px-2 py-0.5 rounded border transition-colors ${
-                quickDueDate === tomorrowIso
-                  ? 'border-blue-600 text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40'
-                  : 'border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              {t.tasks.tomorrow}
-            </button>
-            {quickDueDate && (
-              <button
-                type="button"
-                onClick={() => setQuickDueDate('')}
-                className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                {t.tasks.clearDate}
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-            <span>{t.tasks.createsInTodo}</span>
-            <span aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => openGuideAt('creating')}
-              className="text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
-            >
-              {t.tasks.addVsNewGuideLink}
-            </button>
-          </div>
-        </div>
-
         {showQuickNotes && (
-          <textarea
-            rows={2}
-            maxLength={BLUEPRINT_LIMITS.TASK_DESC_MAX_LEN}
-            value={quickNotes}
-            onChange={(e) => setQuickNotes(e.target.value)}
-            placeholder={t.tasks.notesPlaceholder}
-            aria-label={t.editor.notesLabel}
-            className="cadence-panel-enter w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 resize-y"
-          />
+          <div className="cadence-panel-enter space-y-3 pt-1 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-2">
+              <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400">
+                <span>{t.tasks.quickDueDate}</span>
+                <button
+                  type="button"
+                  onClick={() => setQuickDueDate(todayIso)}
+                  className={`px-2 py-1 rounded border transition-colors ${
+                    quickDueDate === todayIso
+                      ? 'border-blue-600 text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40'
+                      : 'border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {t.tasks.today}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuickDueDate(tomorrowIso)}
+                  className={`px-2 py-1 rounded border transition-colors ${
+                    quickDueDate === tomorrowIso
+                      ? 'border-blue-600 text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40'
+                      : 'border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {t.tasks.tomorrow}
+                </button>
+                <input
+                  type="date"
+                  aria-label={t.editor.dueDateLabel}
+                  value={quickDueDate}
+                  onChange={(e) => setQuickDueDate(e.target.value)}
+                  className="px-2.5 py-1 text-xs font-mono bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+                {quickDueDate && (
+                  <button
+                    type="button"
+                    onClick={() => setQuickDueDate('')}
+                    className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  >
+                    {t.tasks.clearDate}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+                <span>{t.tasks.createsInTodo}</span>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => openGuideAt('creating')}
+                  className="text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
+                >
+                  {t.tasks.addVsNewGuideLink}
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              rows={2}
+              maxLength={BLUEPRINT_LIMITS.TASK_DESC_MAX_LEN}
+              value={quickNotes}
+              onChange={(e) => setQuickNotes(e.target.value)}
+              placeholder={t.tasks.notesPlaceholder}
+              aria-label={t.editor.notesLabel}
+              className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 resize-y"
+            />
+          </div>
         )}
 
         {quickError && (

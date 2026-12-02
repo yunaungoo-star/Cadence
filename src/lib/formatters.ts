@@ -18,10 +18,10 @@ export function formatUptime(totalSeconds: number): string {
   return `${secs}s`;
 }
 
-export function formatRelativeTime(date: Date | null): string {
+export function formatRelativeTime(date: Date | null, nowMs = Date.now()): string {
   if (!date) return 'Just now';
-  const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
-  if (diffSec < 10) return 'Just now';
+  const diffSec = Math.max(0, Math.floor((nowMs - date.getTime()) / 1000));
+  if (diffSec < 3) return 'Just now';
   if (diffSec < 60) return `${diffSec}s ago`;
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}m ago`;

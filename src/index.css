@@ -25,6 +25,122 @@
   --font-mono: 'Pyidaungsu', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
+/* Dynamic Cadence Palette Tokens (Cobalt Default) */
+:root {
+  --cadence-glow-a: rgba(37, 99, 235, 0.075);
+  --cadence-glow-b: rgba(14, 165, 233, 0.055);
+}
+
+:root.dark {
+  --cadence-glow-a: rgba(59, 130, 246, 0.12);
+  --cadence-glow-b: rgba(14, 165, 233, 0.08);
+}
+
+:root[data-cadence-palette="emerald"] {
+  --color-blue-50: #ecfdf5;
+  --color-blue-100: #d1fae5;
+  --color-blue-200: #a7f3d0;
+  --color-blue-300: #6ee7b7;
+  --color-blue-400: #34d399;
+  --color-blue-500: #10b981;
+  --color-blue-600: #047857;
+  --color-blue-700: #065f46;
+  --color-blue-800: #064e3b;
+  --color-blue-900: #022c22;
+  --color-blue-950: #022c22;
+  --cadence-glow-a: rgba(4, 120, 87, 0.075);
+  --cadence-glow-b: rgba(20, 184, 166, 0.055);
+}
+
+:root.dark[data-cadence-palette="emerald"] {
+  --cadence-glow-a: rgba(16, 185, 129, 0.12);
+  --cadence-glow-b: rgba(20, 184, 166, 0.08);
+}
+
+:root[data-cadence-palette="indigo"] {
+  --color-blue-50: #eef2ff;
+  --color-blue-100: #e0e7ff;
+  --color-blue-200: #c7d2fe;
+  --color-blue-300: #a5b4fc;
+  --color-blue-400: #818cf8;
+  --color-blue-500: #6366f1;
+  --color-blue-600: #4f46e5;
+  --color-blue-700: #4338ca;
+  --color-blue-800: #3730a3;
+  --color-blue-900: #312e81;
+  --color-blue-950: #1e1b4b;
+  --cadence-glow-a: rgba(79, 70, 229, 0.08);
+  --cadence-glow-b: rgba(139, 92, 246, 0.055);
+}
+
+:root.dark[data-cadence-palette="indigo"] {
+  --cadence-glow-a: rgba(99, 102, 241, 0.13);
+  --cadence-glow-b: rgba(139, 92, 246, 0.08);
+}
+
+:root[data-cadence-palette="amber"] {
+  --color-blue-50: #fffbeb;
+  --color-blue-100: #fef3c7;
+  --color-blue-200: #fde68a;
+  --color-blue-300: #fcd34d;
+  --color-blue-400: #fbbf24;
+  --color-blue-500: #f59e0b;
+  --color-blue-600: #b45309;
+  --color-blue-700: #92400e;
+  --color-blue-800: #78350f;
+  --color-blue-900: #451a03;
+  --color-blue-950: #451a03;
+  --cadence-glow-a: rgba(217, 119, 6, 0.08);
+  --cadence-glow-b: rgba(245, 158, 11, 0.05);
+}
+
+:root.dark[data-cadence-palette="amber"] {
+  --cadence-glow-a: rgba(245, 158, 11, 0.11);
+  --cadence-glow-b: rgba(234, 88, 12, 0.07);
+}
+
+:root[data-cadence-palette="rose"] {
+  --color-blue-50: #fff1f2;
+  --color-blue-100: #ffe4e6;
+  --color-blue-200: #fecdd3;
+  --color-blue-300: #fda4af;
+  --color-blue-400: #fb7185;
+  --color-blue-500: #f43f5e;
+  --color-blue-600: #e11d48;
+  --color-blue-700: #be123c;
+  --color-blue-800: #9f1239;
+  --color-blue-900: #4c0519;
+  --color-blue-950: #4c0519;
+  --cadence-glow-a: rgba(225, 29, 72, 0.075);
+  --cadence-glow-b: rgba(244, 63, 94, 0.05);
+}
+
+:root.dark[data-cadence-palette="rose"] {
+  --cadence-glow-a: rgba(244, 63, 94, 0.12);
+  --cadence-glow-b: rgba(236, 72, 153, 0.075);
+}
+
+:root[data-cadence-palette="crimson"] {
+  --color-blue-50: #fef2f2;
+  --color-blue-100: #fee2e2;
+  --color-blue-200: #fecaca;
+  --color-blue-300: #fca5a5;
+  --color-blue-400: #f87171;
+  --color-blue-500: #ef4444;
+  --color-blue-600: #dc2626;
+  --color-blue-700: #b91c1c;
+  --color-blue-800: #991b1b;
+  --color-blue-900: #450a0a;
+  --color-blue-950: #450a0a;
+  --cadence-glow-a: rgba(220, 38, 38, 0.08);
+  --cadence-glow-b: rgba(245, 158, 11, 0.05);
+}
+
+:root.dark[data-cadence-palette="crimson"] {
+  --cadence-glow-a: rgba(239, 68, 68, 0.13);
+  --cadence-glow-b: rgba(245, 158, 11, 0.07);
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
@@ -32,6 +148,12 @@
     font-feature-settings: "liga" 1, "clig" 1, "ccmp" 1, "locl" 1, "kern" 1;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    scrollbar-color: rgb(148 163 184 / 0.45) transparent;
+    scrollbar-width: thin;
+  }
+
+  html.dark {
+    scrollbar-color: rgb(71 85 105 / 0.6) transparent;
   }
 
   h1, h2, h3, .font-display {
@@ -47,9 +169,17 @@
   }
 
   :focus-visible {
-    outline: 2px solid rgb(37 99 235);
+    outline: 2px solid var(--color-blue-600);
     outline-offset: 2px;
   }
+}
+
+.cadence-ambient-shell {
+  background-image:
+    radial-gradient(62% 48% at 14% 0%, var(--cadence-glow-a) 0%, transparent 70%),
+    radial-gradient(50% 42% at 92% 12%, var(--cadence-glow-b) 0%, transparent 68%);
+  background-attachment: fixed;
+  transition: background-color 250ms ease, color 200ms ease;
 }
 
 @keyframes cadenceViewEnter {

@@ -140,6 +140,12 @@ export interface ClientDeviceInfo {
   online: boolean;
   jsHeapUsedBytes: number | null;
   jsHeapLimitBytes: number | null;
+  viewport: string;
+  pixelRatio: number;
+  timezone: string;
+  connectionType: string | null;
+  downlinkMbps: number | null;
+  rttMs: number | null;
 }
 
 export interface ThresholdEvent {

@@ -51,16 +51,23 @@ export function useSystemTelemetry() {
     }
   }, []);
 
-  // Refresh local browser hardware & JS heap telemetry
+  // Refresh local browser hardware, viewport, network & JS heap telemetry
   useEffect(() => {
     const refreshClient = () => setClientDevice(getClientDeviceInfo());
     const id = window.setInterval(refreshClient, 2000);
+    const nav = navigator as Navigator & {
+      connection?: { addEventListener?: (type: string, cb: () => void) => void; removeEventListener?: (type: string, cb: () => void) => void };
+    };
     window.addEventListener('online', refreshClient);
     window.addEventListener('offline', refreshClient);
+    window.addEventListener('resize', refreshClient);
+    nav.connection?.addEventListener?.('change', refreshClient);
     return () => {
       window.clearInterval(id);
       window.removeEventListener('online', refreshClient);
       window.removeEventListener('offline', refreshClient);
+      window.removeEventListener('resize', refreshClient);
+      nav.connection?.removeEventListener?.('change', refreshClient);
     };
   }, []);
 

@@ -30,24 +30,23 @@ import { TasksWorkspace } from '@/src/components/TasksWorkspace';
 import { useRealtimeWorkspace } from '@/src/hooks/useRealtimeWorkspace';
 import { useSystemTelemetry } from '@/src/hooks/useSystemTelemetry';
 import { LanguageProvider, useLanguage } from '@/src/lib/i18n';
+import {
+  loadInitialAppearance,
+  loadInitialPreset,
+  resolveAdaptiveTheme,
+  THEME_APPEARANCE_KEY,
+  THEME_PRESET_KEY,
+  THEME_SWATCHES,
+  type ThemeAppearance,
+  type ThemePreset,
+} from '@/src/lib/theme';
 import type { ActiveTab, TaskDraft, TaskItem } from '@/src/types/app';
 
-const THEME_STORAGE_KEY = 'cadence_theme';
-
-function loadInitialTheme(): 'light' | 'dark' {
-  try {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === 'dark' || saved === 'light') return saved;
-  } catch {
-    // ignore storage errors
-  }
-  return 'light';
-}
-
 function CadenceWorkspace() {
-  const { t } = useLanguage();
+  const { language, setLanguage, t } = useLanguage();
   const [activeTab, setActiveTab] = useState<ActiveTab>('tasks');
-  const [theme, setTheme] = useState<'light' | 'dark'>(loadInitialTheme);
+  const [theme, setTheme] = useState<ThemeAppearance>(loadInitialAppearance);
+  const [themePreset, setThemePreset] = useState<ThemePreset>(loadInitialPreset);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
@@ -55,15 +54,33 @@ function CadenceWorkspace() {
   const telemetry = useSystemTelemetry();
   const workspace = useRealtimeWorkspace();
 
+  const adaptiveTheme = useMemo(
+    () =>
+      resolveAdaptiveTheme(
+        themePreset,
+        telemetry.snapshot,
+        telemetry.thresholds,
+        workspace.tasks,
+        workspace.securityScans
+      ),
+    [themePreset, telemetry.snapshot, telemetry.thresholds, workspace.tasks, workspace.securityScans]
+  );
+
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', theme === 'dark');
+    if (adaptiveTheme.palette === 'cobalt') {
+      root.removeAttribute('data-cadence-palette');
+    } else {
+      root.setAttribute('data-cadence-palette', adaptiveTheme.palette);
+    }
     try {
-      localStorage.setItem(THEME_STORAGE_KEY, theme);
+      localStorage.setItem(THEME_APPEARANCE_KEY, theme);
+      localStorage.setItem(THEME_PRESET_KEY, themePreset);
     } catch {
       // ignore storage errors
     }
-  }, [theme]);
+  }, [theme, themePreset, adaptiveTheme.palette]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -115,14 +132,33 @@ function CadenceWorkspace() {
     { id: 'activity', label: t.nav.activity, icon: Activity },
   ];
 
+  const activeNavLabel = navItems.find((n) => n.id === activeTab)?.label ?? t.nav.tasks;
+
   const selectTab = (tab: ActiveTab) => {
     setActiveTab(tab);
     setMobileMenuOpen(false);
   };
 
+  const swatchLabelMap: Record<Exclude<ThemePreset, 'adaptive'>, string> = {
+    cobalt: t.nav.themeCobalt,
+    emerald: t.nav.themeEmerald,
+    indigo: t.nav.themeIndigo,
+    amber: t.nav.themeAmber,
+    rose: t.nav.themeRose,
+  };
+
+  const liveMoodLabel =
+    adaptiveTheme.moodKey === 'critical'
+      ? t.nav.moodCritical
+      : adaptiveTheme.moodKey === 'elevated'
+        ? t.nav.moodElevated
+        : adaptiveTheme.moodKey === 'focus'
+          ? t.nav.moodFocus
+          : t.nav.moodCalm;
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
-      {/* Top Bar: Strict 3-Zone Contract */}
+    <div className="min-h-screen cadence-ambient-shell bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+      {/* Top Bar: 3-Zone Contract without duplicate nav tabs */}
       <header className="sticky top-0 z-30 h-16 px-4 sm:px-6 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-8 transition-colors">
         {/* Zone 1: Single-element wordmark */}
         <div className="flex items-center gap-3 shrink-0">
@@ -146,26 +182,10 @@ function CadenceWorkspace() {
           </a>
         </div>
 
-        {/* Zone 2: Concise single-line text nav links */}
-        <nav className="hidden lg:flex items-center gap-5 xl:gap-6" aria-label="Primary navigation">
-          {navItems.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => selectTab(item.id)}
-                className={`py-1 text-sm font-medium transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                  active
-                    ? 'text-blue-600 dark:text-blue-400 border-blue-600 dark:border-blue-400'
-                    : 'text-slate-600 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
+        {/* Zone 2: Quiet current section indicator */}
+        <div className="hidden sm:block text-sm font-medium text-slate-500 dark:text-slate-400 truncate">
+          {activeNavLabel}
+        </div>
 
         {/* Zone 3: 1 primary action */}
         <div className="shrink-0">
@@ -210,7 +230,7 @@ function CadenceWorkspace() {
             mobileMenuOpen ? 'fixed inset-y-16 left-0 z-40 flex shadow-lg' : 'hidden'
           } lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:overflow-y-auto lg:flex flex-col justify-between w-64 shrink-0 bg-slate-50 dark:bg-slate-950 lg:bg-transparent border-r border-slate-200 dark:border-slate-800 p-4 sm:p-5 gap-6`}
         >
-          <div className="space-y-6">
+          <div className="space-y-5">
             <nav className="space-y-1" aria-label="Workspace sections">
               {navItems.map((item) => {
                 const Icon = item.icon;
@@ -238,7 +258,7 @@ function CadenceWorkspace() {
                     </span>
                     {item.id === 'tasks' && workspace.user && (
                       <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                        {workspace.tasks.filter((t) => !t.archived && t.status !== 'done').length}
+                        {workspace.tasks.filter((task) => !task.archived && task.status !== 'done').length}
                       </span>
                     )}
                     {item.id === 'devices' && workspace.user && (
@@ -259,8 +279,93 @@ function CadenceWorkspace() {
             />
           </div>
 
-          {/* Bottom Sidebar Controls: Theme & Account */}
+          {/* Bottom Sidebar Controls: Language, Dynamic Theme, Appearance & Account */}
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between px-3 py-1">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                {t.nav.languageLabel}
+              </span>
+              <div
+                role="group"
+                aria-label={t.nav.languageLabel}
+                className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg"
+              >
+                <button
+                  type="button"
+                  onClick={() => setLanguage('en')}
+                  aria-pressed={language === 'en'}
+                  className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                    language === 'en'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLanguage('my')}
+                  aria-pressed={language === 'my'}
+                  className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                    language === 'my'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {t.nav.myanmar}
+                </button>
+              </div>
+            </div>
+
+            <div className="px-3 py-1 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-slate-600 dark:text-slate-400">
+                  {t.nav.themeLabel}
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {themePreset === 'adaptive' ? `${t.nav.themeLive} · ${liveMoodLabel}` : swatchLabelMap[themePreset]}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-1.5" role="group" aria-label={t.nav.themeLabel}>
+                <button
+                  type="button"
+                  onClick={() => setThemePreset('adaptive')}
+                  aria-pressed={themePreset === 'adaptive'}
+                  className={`px-2 py-1 text-[11px] font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                    themePreset === 'adaptive'
+                      ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {t.nav.themeLive}
+                </button>
+
+                <div className="flex items-center gap-1.5">
+                  {THEME_SWATCHES.map((swatch) => {
+                    const selected = themePreset === swatch.id;
+                    const label = swatchLabelMap[swatch.id];
+                    return (
+                      <button
+                        key={swatch.id}
+                        type="button"
+                        onClick={() => setThemePreset(swatch.id)}
+                        aria-label={label}
+                        title={label}
+                        aria-pressed={selected}
+                        className={`w-5 h-5 rounded-full transition-transform duration-150 hover:scale-110 active:scale-95 ${
+                          selected
+                            ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-slate-100 ring-offset-slate-50 dark:ring-offset-slate-950 scale-105'
+                            : 'opacity-85 hover:opacity-100'
+                        }`}
+                        style={{ backgroundColor: swatch.swatchHex }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
@@ -332,12 +437,6 @@ function CadenceWorkspace() {
                 categories={categories}
                 onlineDeviceCount={workspace.devices.filter((d) => d.isOnline).length}
                 totalDeviceCount={workspace.devices.length}
-                latestScanStatus={workspace.securityScans[0]?.overallStatus ?? null}
-                snapshot={telemetry.snapshot}
-                telemetryStreamStatus={telemetry.streamStatus}
-                telemetryPaused={telemetry.isPaused}
-                telemetryThresholds={telemetry.thresholds}
-                clientDevice={telemetry.clientDevice}
                 onSignIn={workspace.signInWithGoogle}
                 onCreateTask={workspace.createTask}
                 onUpdateStatus={workspace.updateTaskStatus}
@@ -345,31 +444,22 @@ function CadenceWorkspace() {
                 onDeleteTask={workspace.deleteTask}
                 onOpenEditor={handleOpenEditor}
                 onOpenDevices={() => selectTab('devices')}
-                onOpenSecurity={() => selectTab('security')}
-                onToggleTelemetryPause={telemetry.togglePause}
-                onUpdateTelemetryThresholds={telemetry.updateThresholds}
-                onOpenSystemMonitor={() => selectTab('system')}
               />
             )}
 
             {activeTab === 'dashboard' && (
               <LiveDashboardView
                 snapshot={telemetry.snapshot}
-                history={telemetry.history}
                 streamStatus={telemetry.streamStatus}
-                isPaused={telemetry.isPaused}
-                onTogglePause={telemetry.togglePause}
-                onRefreshNow={telemetry.refreshNow}
                 thresholds={telemetry.thresholds}
-                onUpdateThresholds={telemetry.updateThresholds}
                 thresholdEvents={telemetry.thresholdEvents}
-                onClearThresholdEvents={telemetry.clearThresholdEvents}
                 clientDevice={telemetry.clientDevice}
                 devices={workspace.devices}
                 tasks={workspace.tasks}
                 securityScans={workspace.securityScans}
                 syncState={workspace.syncState}
                 userSignedIn={Boolean(workspace.user)}
+                onRefreshNow={telemetry.refreshNow}
                 onOpenTab={selectTab}
                 onCreateRemediationTask={workspace.createTask}
               />
@@ -396,8 +486,11 @@ function CadenceWorkspace() {
                 devices={workspace.devices}
                 currentDeviceId={workspace.currentDeviceId}
                 clientDevice={telemetry.clientDevice}
+                tasks={workspace.tasks}
+                securityScans={workspace.securityScans}
                 onSignIn={workspace.signInWithGoogle}
                 onRenameDevice={workspace.renameCurrentDevice}
+                onRefreshHeartbeat={workspace.refreshDeviceHeartbeat}
                 onRemoveDevice={workspace.removeDeviceSession}
               />
             )}

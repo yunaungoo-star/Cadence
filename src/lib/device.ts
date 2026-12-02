@@ -4,6 +4,17 @@ import { BLUEPRINT_LIMITS, sanitizeDeviceName } from '@/src/lib/validation';
 const DEVICE_ID_KEY = 'cadence_device_id';
 const DEVICE_NAME_KEY = 'cadence_device_name';
 
+interface NetworkInformationLike {
+  effectiveType?: string;
+  downlink?: number;
+  rtt?: number;
+}
+
+function extractMajorVersion(ua: string, regex: RegExp): string {
+  const match = ua.match(regex);
+  return match?.[1] ? ` ${match[1]}` : '';
+}
+
 export function detectPlatform(): string {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
   const uaPlatform = nav.userAgentData?.platform;
@@ -21,10 +32,15 @@ export function detectPlatform(): string {
 
 export function detectBrowser(): string {
   const ua = navigator.userAgent;
-  if (/Edg\//i.test(ua)) return 'Edge';
-  if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) return 'Chrome';
-  if (/Firefox\//i.test(ua)) return 'Firefox';
-  if (/Safari\//i.test(ua) && !/Chrome/i.test(ua)) return 'Safari';
+  if (/Edg\//i.test(ua)) return `Edge${extractMajorVersion(ua, /Edg\/(\d+)/i)}`;
+  if (/OPR\//i.test(ua)) return `Opera${extractMajorVersion(ua, /OPR\/(\d+)/i)}`;
+  if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) {
+    return `Chrome${extractMajorVersion(ua, /Chrome\/(\d+)/i)}`;
+  }
+  if (/Firefox\//i.test(ua)) return `Firefox${extractMajorVersion(ua, /Firefox\/(\d+)/i)}`;
+  if (/Safari\//i.test(ua) && !/Chrome/i.test(ua)) {
+    return `Safari${extractMajorVersion(ua, /Version\/(\d+(?:\.\d+)?)/i)}`;
+  }
   return 'Web Browser';
 }
 
@@ -46,7 +62,8 @@ export function getOrCreateDeviceId(): string {
 }
 
 export function getSavedDeviceName(): string {
-  const fallback = sanitizeDeviceName(`${detectBrowser()} on ${detectPlatform()}`);
+  const browserBase = detectBrowser().replace(/\s+\d+(?:\.\d+)?$/, '');
+  const fallback = sanitizeDeviceName(`${browserBase} on ${detectPlatform()}`);
   try {
     const saved = localStorage.getItem(DEVICE_NAME_KEY);
     if (saved && saved.trim().length > 0) {
@@ -70,10 +87,27 @@ export function setSavedDeviceName(name: string): string {
 }
 
 export function getClientDeviceInfo(): ClientDeviceInfo {
-  const nav = navigator as Navigator & { deviceMemory?: number };
+  const nav = navigator as Navigator & {
+    deviceMemory?: number;
+    connection?: NetworkInformationLike;
+    mozConnection?: NetworkInformationLike;
+    webkitConnection?: NetworkInformationLike;
+  };
   const perf = performance as Performance & {
     memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number };
   };
+  const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
+
+  let timezone = 'UTC';
+  try {
+    timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    timezone = 'UTC';
+  }
+
+  const width = typeof window !== 'undefined' ? window.innerWidth : 0;
+  const height = typeof window !== 'undefined' ? window.innerHeight : 0;
+  const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 1;
 
   return {
     deviceId: getOrCreateDeviceId(),
@@ -85,5 +119,11 @@ export function getClientDeviceInfo(): ClientDeviceInfo {
     online: navigator.onLine,
     jsHeapUsedBytes: perf.memory ? perf.memory.usedJSHeapSize : null,
     jsHeapLimitBytes: perf.memory ? perf.memory.jsHeapSizeLimit : null,
+    viewport: width > 0 && height > 0 ? `${width}×${height}` : 'Unknown',
+    pixelRatio: Number(dpr.toFixed(2)),
+    timezone,
+    connectionType: conn?.effectiveType ? conn.effectiveType.toUpperCase() : null,
+    downlinkMbps: typeof conn?.downlink === 'number' ? Number(conn.downlink.toFixed(1)) : null,
+    rttMs: typeof conn?.rtt === 'number' ? Math.round(conn.rtt) : null,
   };
 }

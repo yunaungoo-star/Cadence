@@ -496,7 +496,7 @@ export const SystemTelemetryView: React.FC<SystemTelemetryViewProps> = ({
           currentValue={cpuPct}
           points={cpuSeries}
           threshold={thresholds.cpuWarning}
-          accentColor="#2563eb"
+          accentColor="var(--color-blue-600)"
           statusLabel={cpuStatus.label}
           statusTone={cpuStatus.tone}
         />
@@ -736,8 +736,8 @@ export const SystemTelemetryView: React.FC<SystemTelemetryViewProps> = ({
                           <span className="text-slate-400 dark:text-slate-500">{core.speedMHz} MHz</span>
                         )}
                         {isPeak && (
-                          <span className="text-[10px] font-sans font-medium px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
-                            Peak
+                          <span className="text-[11px] font-sans font-medium text-blue-600 dark:text-blue-400">
+                            · Peak
                           </span>
                         )}
                       </span>

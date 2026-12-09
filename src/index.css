@@ -1,0 +1,734 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: 'Pyidaungsu';
+  src: url('/fonts/Pyidaungsu-Regular.woff2') format('woff2');
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+1000-109F, U+A9E0-A9FF, U+AA60-AA7F, U+200C-200D;
+}
+
+@font-face {
+  font-family: 'Pyidaungsu';
+  src: url('/fonts/Pyidaungsu-Bold.woff2') format('woff2');
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+1000-109F, U+A9E0-A9FF, U+AA60-AA7F, U+200C-200D;
+}
+
+@theme {
+  --font-display: 'Pyidaungsu', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Pyidaungsu', 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Pyidaungsu', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Dynamic Cadence Chromatic Tokens (Cobalt + Cyan + Violet Default) */
+:root,
+:root[data-cadence-palette="cobalt"] {
+  --cadence-accent: #2563eb;
+  --cadence-accent-2: #0891b2;
+  --cadence-accent-3: #6366f1;
+  --cadence-gradient: linear-gradient(135deg, #2563eb 0%, #0284c7 52%, #06b6d4 100%);
+  --cadence-ribbon: linear-gradient(90deg, #2563eb 0%, #06b6d4 50%, #6366f1 100%);
+  --cadence-frame-bg: #cfe2ff;
+  --cadence-main-bg: rgba(232, 241, 255, 0.72);
+  --cadence-header-bg: rgba(224, 236, 255, 0.86);
+  --cadence-card-bg: rgba(255, 255, 255, 0.92);
+  --cadence-card-border: rgba(37, 99, 235, 0.34);
+  --cadence-card-hover-border: rgba(37, 99, 235, 0.65);
+  --cadence-frame-border: rgba(37, 99, 235, 0.42);
+  --cadence-glow-a: rgba(37, 99, 235, 0.34);
+  --cadence-glow-b: rgba(6, 182, 212, 0.28);
+  --cadence-glow-c: rgba(99, 102, 241, 0.22);
+}
+
+:root.dark,
+:root.dark[data-cadence-palette="cobalt"] {
+  --cadence-accent: #3b82f6;
+  --cadence-accent-2: #22d3ee;
+  --cadence-accent-3: #818cf8;
+  --cadence-gradient: linear-gradient(135deg, #2563eb 0%, #0284c7 52%, #0891b2 100%);
+  --cadence-ribbon: linear-gradient(90deg, #3b82f6 0%, #22d3ee 50%, #818cf8 100%);
+  --cadence-frame-bg: #070d1c;
+  --cadence-main-bg: rgba(10, 18, 38, 0.72);
+  --cadence-header-bg: rgba(9, 16, 34, 0.9);
+  --cadence-card-bg: rgba(15, 23, 42, 0.9);
+  --cadence-card-border: rgba(51, 65, 85, 0.75);
+  --cadence-card-hover-border: rgba(59, 130, 246, 0.52);
+  --cadence-frame-border: rgba(59, 130, 246, 0.3);
+  --cadence-glow-a: rgba(59, 130, 246, 0.24);
+  --cadence-glow-b: rgba(6, 182, 212, 0.18);
+  --cadence-glow-c: rgba(99, 102, 241, 0.15);
+}
+
+:root[data-cadence-palette="emerald"] {
+  --color-blue-50: #ecfdf5;
+  --color-blue-100: #d1fae5;
+  --color-blue-200: #a7f3d0;
+  --color-blue-300: #6ee7b7;
+  --color-blue-400: #34d399;
+  --color-blue-500: #10b981;
+  --color-blue-600: #047857;
+  --color-blue-700: #065f46;
+  --color-blue-800: #064e3b;
+  --color-blue-900: #022c22;
+  --color-blue-950: #022c22;
+  --cadence-accent: #059669;
+  --cadence-accent-2: #0284c7;
+  --cadence-accent-3: #14b8a6;
+  --cadence-gradient: linear-gradient(135deg, #059669 0%, #0d9488 52%, #0284c7 100%);
+  --cadence-ribbon: linear-gradient(90deg, #059669 0%, #14b8a6 50%, #0ea5e9 100%);
+  --cadence-frame-bg: #c7f4df;
+  --cadence-main-bg: rgba(225, 250, 238, 0.72);
+  --cadence-header-bg: rgba(215, 247, 232, 0.86);
+  --cadence-card-bg: rgba(255, 255, 255, 0.92);
+  --cadence-card-border: rgba(5, 150, 105, 0.34);
+  --cadence-card-hover-border: rgba(5, 150, 105, 0.65);
+  --cadence-frame-border: rgba(5, 150, 105, 0.42);
+  --cadence-glow-a: rgba(5, 150, 105, 0.32);
+  --cadence-glow-b: rgba(14, 165, 233, 0.26);
+  --cadence-glow-c: rgba(20, 184, 166, 0.22);
+}
+
+:root.dark[data-cadence-palette="emerald"] {
+  --cadence-accent: #10b981;
+  --cadence-accent-2: #38bdf8;
+  --cadence-accent-3: #2dd4bf;
+  --cadence-gradient: linear-gradient(135deg, #059669 0%, #0d9488 52%, #0284c7 100%);
+  --cadence-ribbon: linear-gradient(90deg, #10b981 0%, #2dd4bf 50%, #38bdf8 100%);
+  --cadence-frame-bg: #04130d;
+  --cadence-main-bg: rgba(6, 25, 18, 0.72);
+  --cadence-header-bg: rgba(6, 22, 16, 0.9);
+  --cadence-card-bg: rgba(10, 29, 22, 0.9);
+  --cadence-card-border: rgba(16, 185, 129, 0.24);
+  --cadence-card-hover-border: rgba(52, 211, 153, 0.48);
+  --cadence-frame-border: rgba(16, 185, 129, 0.3);
+  --cadence-glow-a: rgba(16, 185, 129, 0.24);
+  --cadence-glow-b: rgba(14, 165, 233, 0.17);
+  --cadence-glow-c: rgba(45, 212, 191, 0.14);
+}
+
+:root[data-cadence-palette="indigo"] {
+  --color-blue-50: #eef2ff;
+  --color-blue-100: #e0e7ff;
+  --color-blue-200: #c7d2fe;
+  --color-blue-300: #a5b4fc;
+  --color-blue-400: #818cf8;
+  --color-blue-500: #6366f1;
+  --color-blue-600: #4f46e5;
+  --color-blue-700: #4338ca;
+  --color-blue-800: #3730a3;
+  --color-blue-900: #312e81;
+  --color-blue-950: #1e1b4b;
+  --cadence-accent: #4f46e5;
+  --cadence-accent-2: #9333ea;
+  --cadence-accent-3: #06b6d4;
+  --cadence-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #a855f7 100%);
+  --cadence-ribbon: linear-gradient(90deg, #4f46e5 0%, #9333ea 50%, #06b6d4 100%);
+  --cadence-frame-bg: #d9defe;
+  --cadence-main-bg: rgba(233, 236, 255, 0.72);
+  --cadence-header-bg: rgba(226, 230, 254, 0.86);
+  --cadence-card-bg: rgba(255, 255, 255, 0.92);
+  --cadence-card-border: rgba(79, 70, 229, 0.34);
+  --cadence-card-hover-border: rgba(79, 70, 229, 0.65);
+  --cadence-frame-border: rgba(79, 70, 229, 0.42);
+  --cadence-glow-a: rgba(79, 70, 229, 0.32);
+  --cadence-glow-b: rgba(168, 85, 247, 0.26);
+  --cadence-glow-c: rgba(6, 182, 212, 0.2);
+}
+
+:root.dark[data-cadence-palette="indigo"] {
+  --cadence-accent: #6366f1;
+  --cadence-accent-2: #c084fc;
+  --cadence-accent-3: #22d3ee;
+  --cadence-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #9333ea 100%);
+  --cadence-ribbon: linear-gradient(90deg, #6366f1 0%, #a855f7 50%, #22d3ee 100%);
+  --cadence-frame-bg: #080a1e;
+  --cadence-main-bg: rgba(13, 16, 40, 0.72);
+  --cadence-header-bg: rgba(12, 15, 36, 0.9);
+  --cadence-card-bg: rgba(18, 21, 50, 0.9);
+  --cadence-card-border: rgba(99, 102, 241, 0.26);
+  --cadence-card-hover-border: rgba(129, 140, 248, 0.5);
+  --cadence-frame-border: rgba(99, 102, 241, 0.3);
+  --cadence-glow-a: rgba(99, 102, 241, 0.24);
+  --cadence-glow-b: rgba(168, 85, 247, 0.18);
+  --cadence-glow-c: rgba(6, 182, 212, 0.14);
+}
+
+:root[data-cadence-palette="amber"] {
+  --color-blue-50: #fffbeb;
+  --color-blue-100: #fef3c7;
+  --color-blue-200: #fde68a;
+  --color-blue-300: #fcd34d;
+  --color-blue-400: #fbbf24;
+  --color-blue-500: #f59e0b;
+  --color-blue-600: #b45309;
+  --color-blue-700: #92400e;
+  --color-blue-800: #78350f;
+  --color-blue-900: #451a03;
+  --color-blue-950: #451a03;
+  --cadence-accent: #d97706;
+  --cadence-accent-2: #ea580c;
+  --cadence-accent-3: #e11d48;
+  --cadence-gradient: linear-gradient(135deg, #d97706 0%, #ea580c 55%, #e11d48 100%);
+  --cadence-ribbon: linear-gradient(90deg, #f59e0b 0%, #ea580c 50%, #f43f5e 100%);
+  --cadence-frame-bg: #fde4ad;
+  --cadence-main-bg: rgba(254, 242, 212, 0.72);
+  --cadence-header-bg: rgba(254, 236, 194, 0.86);
+  --cadence-card-bg: rgba(255, 255, 255, 0.92);
+  --cadence-card-border: rgba(217, 119, 6, 0.36);
+  --cadence-card-hover-border: rgba(217, 119, 6, 0.68);
+  --cadence-frame-border: rgba(217, 119, 6, 0.45);
+  --cadence-glow-a: rgba(245, 158, 11, 0.34);
+  --cadence-glow-b: rgba(234, 88, 12, 0.25);
+  --cadence-glow-c: rgba(244, 63, 94, 0.18);
+}
+
+:root.dark[data-cadence-palette="amber"] {
+  --cadence-accent: #f59e0b;
+  --cadence-accent-2: #fb923c;
+  --cadence-accent-3: #fb7185;
+  --cadence-gradient: linear-gradient(135deg, #d97706 0%, #ea580c 55%, #e11d48 100%);
+  --cadence-ribbon: linear-gradient(90deg, #f59e0b 0%, #fb923c 50%, #fb7185 100%);
+  --cadence-frame-bg: #150e04;
+  --cadence-main-bg: rgba(28, 19, 7, 0.72);
+  --cadence-header-bg: rgba(24, 16, 6, 0.9);
+  --cadence-card-bg: rgba(34, 23, 9, 0.9);
+  --cadence-card-border: rgba(245, 158, 11, 0.25);
+  --cadence-card-hover-border: rgba(251, 191, 36, 0.5);
+  --cadence-frame-border: rgba(245, 158, 11, 0.3);
+  --cadence-glow-a: rgba(245, 158, 11, 0.23);
+  --cadence-glow-b: rgba(234, 88, 12, 0.16);
+  --cadence-glow-c: rgba(244, 63, 94, 0.12);
+}
+
+:root[data-cadence-palette="rose"] {
+  --color-blue-50: #fff1f2;
+  --color-blue-100: #ffe4e6;
+  --color-blue-200: #fecdd3;
+  --color-blue-300: #fda4af;
+  --color-blue-400: #fb7185;
+  --color-blue-500: #f43f5e;
+  --color-blue-600: #e11d48;
+  --color-blue-700: #be123c;
+  --color-blue-800: #9f1239;
+  --color-blue-900: #4c0519;
+  --color-blue-950: #4c0519;
+  --cadence-accent: #e11d48;
+  --cadence-accent-2: #ea580c;
+  --cadence-accent-3: #9333ea;
+  --cadence-gradient: linear-gradient(135deg, #e11d48 0%, #f43f5e 50%, #f97316 100%);
+  --cadence-ribbon: linear-gradient(90deg, #e11d48 0%, #f97316 50%, #a855f7 100%);
+  --cadence-frame-bg: #fdd2db;
+  --cadence-main-bg: rgba(254, 233, 238, 0.72);
+  --cadence-header-bg: rgba(253, 224, 231, 0.86);
+  --cadence-card-bg: rgba(255, 255, 255, 0.92);
+  --cadence-card-border: rgba(225, 29, 72, 0.34);
+  --cadence-card-hover-border: rgba(225, 29, 72, 0.65);
+  --cadence-frame-border: rgba(225, 29, 72, 0.42);
+  --cadence-glow-a: rgba(225, 29, 72, 0.32);
+  --cadence-glow-b: rgba(249, 115, 22, 0.24);
+  --cadence-glow-c: rgba(168, 85, 247, 0.18);
+}
+
+:root.dark[data-cadence-palette="rose"] {
+  --cadence-accent: #f43f5e;
+  --cadence-accent-2: #fb923c;
+  --cadence-accent-3: #c084fc;
+  --cadence-gradient: linear-gradient(135deg, #e11d48 0%, #f43f5e 50%, #ea580c 100%);
+  --cadence-ribbon: linear-gradient(90deg, #f43f5e 0%, #fb923c 50%, #c084fc 100%);
+  --cadence-frame-bg: #17070e;
+  --cadence-main-bg: rgba(31, 10, 19, 0.72);
+  --cadence-header-bg: rgba(27, 9, 17, 0.9);
+  --cadence-card-bg: rgba(38, 13, 24, 0.9);
+  --cadence-card-border: rgba(244, 63, 94, 0.25);
+  --cadence-card-hover-border: rgba(251, 113, 133, 0.5);
+  --cadence-frame-border: rgba(244, 63, 94, 0.3);
+  --cadence-glow-a: rgba(244, 63, 94, 0.23);
+  --cadence-glow-b: rgba(249, 115, 22, 0.16);
+  --cadence-glow-c: rgba(168, 85, 247, 0.13);
+}
+
+:root[data-cadence-palette="crimson"] {
+  --color-blue-50: #fef2f2;
+  --color-blue-100: #fee2e2;
+  --color-blue-200: #fecaca;
+  --color-blue-300: #fca5a5;
+  --color-blue-400: #f87171;
+  --color-blue-500: #ef4444;
+  --color-blue-600: #dc2626;
+  --color-blue-700: #b91c1c;
+  --color-blue-800: #991b1b;
+  --color-blue-900: #450a0a;
+  --color-blue-950: #450a0a;
+  --cadence-accent: #dc2626;
+  --cadence-accent-2: #ea580c;
+  --cadence-accent-3: #d97706;
+  --cadence-gradient: linear-gradient(135deg, #dc2626 0%, #ea580c 55%, #f59e0b 100%);
+  --cadence-ribbon: linear-gradient(90deg, #dc2626 0%, #f97316 50%, #f59e0b 100%);
+  --cadence-frame-bg: #fed3d3;
+  --cadence-main-bg: rgba(254, 232, 232, 0.72);
+  --cadence-header-bg: rgba(254, 223, 223, 0.86);
+  --cadence-card-bg: rgba(255, 255, 255, 0.92);
+  --cadence-card-border: rgba(220, 38, 38, 0.34);
+  --cadence-card-hover-border: rgba(220, 38, 38, 0.65);
+  --cadence-frame-border: rgba(220, 38, 38, 0.42);
+  --cadence-glow-a: rgba(220, 38, 38, 0.32);
+  --cadence-glow-b: rgba(245, 158, 11, 0.24);
+  --cadence-glow-c: rgba(244, 63, 94, 0.18);
+}
+
+:root.dark[data-cadence-palette="crimson"] {
+  --cadence-accent: #ef4444;
+  --cadence-accent-2: #fb923c;
+  --cadence-accent-3: #fbbf24;
+  --cadence-gradient: linear-gradient(135deg, #dc2626 0%, #ea580c 55%, #d97706 100%);
+  --cadence-ribbon: linear-gradient(90deg, #ef4444 0%, #fb923c 50%, #fbbf24 100%);
+  --cadence-frame-bg: #170808;
+  --cadence-main-bg: rgba(32, 11, 11, 0.72);
+  --cadence-header-bg: rgba(28, 10, 10, 0.9);
+  --cadence-card-bg: rgba(39, 14, 14, 0.9);
+  --cadence-card-border: rgba(239, 68, 68, 0.26);
+  --cadence-card-hover-border: rgba(248, 113, 113, 0.5);
+  --cadence-frame-border: rgba(239, 68, 68, 0.32);
+  --cadence-glow-a: rgba(239, 68, 68, 0.24);
+  --cadence-glow-b: rgba(245, 158, 11, 0.16);
+  --cadence-glow-c: rgba(244, 63, 94, 0.13);
+}
+
+:root[data-cadence-palette="fuchsia"] {
+  --color-blue-50: #fdf4ff;
+  --color-blue-100: #fae8ff;
+  --color-blue-200: #f5d0fe;
+  --color-blue-300: #f0abfc;
+  --color-blue-400: #e879f9;
+  --color-blue-500: #d946ef;
+  --color-blue-600: #c026d3;
+  --color-blue-700: #a21caf;
+  --color-blue-800: #86198f;
+  --color-blue-900: #701a75;
+  --color-blue-950: #4a044e;
+  --cadence-accent: #a21caf;
+  --cadence-accent-2: #c026d3;
+  --cadence-accent-3: #be185d;
+  --cadence-gradient: linear-gradient(135deg, #a21caf 0%, #c026d3 55%, #be185d 100%);
+  --cadence-ribbon: linear-gradient(90deg, #a21caf 0%, #d946ef 50%, #ec4899 100%);
+  --cadence-frame-bg: #f5d0fe;
+  --cadence-main-bg: rgba(250, 232, 255, 0.72);
+  --cadence-header-bg: rgba(247, 220, 254, 0.86);
+  --cadence-card-bg: rgba(255, 255, 255, 0.92);
+  --cadence-card-border: rgba(192, 38, 211, 0.34);
+  --cadence-card-hover-border: rgba(162, 28, 175, 0.65);
+  --cadence-frame-border: rgba(192, 38, 211, 0.42);
+  --cadence-glow-a: rgba(192, 38, 211, 0.32);
+  --cadence-glow-b: rgba(236, 72, 153, 0.24);
+  --cadence-glow-c: rgba(168, 85, 247, 0.2);
+}
+
+:root.dark[data-cadence-palette="fuchsia"] {
+  --cadence-accent: #e879f9;
+  --cadence-accent-2: #f472b6;
+  --cadence-accent-3: #c084fc;
+  --cadence-gradient: linear-gradient(135deg, #a21caf 0%, #c026d3 55%, #be185d 100%);
+  --cadence-ribbon: linear-gradient(90deg, #d946ef 0%, #ec4899 50%, #a855f7 100%);
+  --cadence-frame-bg: #16071c;
+  --cadence-main-bg: rgba(29, 10, 38, 0.72);
+  --cadence-header-bg: rgba(25, 9, 33, 0.9);
+  --cadence-card-bg: rgba(36, 13, 47, 0.9);
+  --cadence-card-border: rgba(217, 70, 239, 0.26);
+  --cadence-card-hover-border: rgba(232, 121, 249, 0.5);
+  --cadence-frame-border: rgba(217, 70, 239, 0.32);
+  --cadence-glow-a: rgba(217, 70, 239, 0.24);
+  --cadence-glow-b: rgba(236, 72, 153, 0.17);
+  --cadence-glow-c: rgba(168, 85, 247, 0.14);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "liga" 1, "clig" 1, "ccmp" 1, "locl" 1, "kern" 1;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scrollbar-color: rgb(148 163 184 / 0.45) transparent;
+    scrollbar-width: thin;
+  }
+
+  html.dark {
+    scrollbar-color: rgb(71 85 105 / 0.6) transparent;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  h1 {
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    text-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.96),
+      0 -0.5px 0 rgba(15, 23, 42, 0.16),
+      0 2px 5px rgba(15, 23, 42, 0.11);
+  }
+
+  html.dark h1 {
+    text-shadow:
+      0 -1px 0 rgba(255, 255, 255, 0.2),
+      0 1.5px 0 rgba(2, 6, 23, 0.96),
+      0 3px 9px rgba(2, 6, 23, 0.68);
+  }
+
+  h2, h3 {
+    text-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.92),
+      0 1.5px 2px rgba(15, 23, 42, 0.09);
+  }
+
+  html.dark h2,
+  html.dark h3 {
+    text-shadow:
+      0 -1px 0 rgba(255, 255, 255, 0.14),
+      0 1.5px 2px rgba(2, 6, 23, 0.9);
+  }
+
+  input, textarea, select, button {
+    font-family: inherit;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--cadence-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Shell & Ambient Dynamic Canvas */
+.cadence-frame-shell {
+  position: relative;
+  background-color: var(--cadence-frame-bg);
+  background-image:
+    radial-gradient(62% 48% at 8% 4%, var(--cadence-glow-a) 0%, transparent 70%),
+    radial-gradient(50% 42% at 92% 8%, var(--cadence-glow-b) 0%, transparent 68%),
+    radial-gradient(55% 45% at 52% 96%, var(--cadence-glow-c) 0%, transparent 72%);
+  background-attachment: fixed;
+  transition: background-color 280ms ease, border-color 280ms ease, color 200ms ease;
+}
+
+.cadence-top-ribbon {
+  height: 4px;
+  width: 100%;
+  background-image: var(--cadence-ribbon);
+  background-size: 200% 100%;
+  animation: cadenceRibbonFlow 9s ease infinite;
+}
+
+.cadence-frame-header {
+  background-color: var(--cadence-header-bg);
+  border-color: var(--cadence-frame-border);
+  transition: background-color 280ms ease, border-color 280ms ease;
+}
+
+.cadence-frame-sidebar {
+  border-color: var(--cadence-frame-border);
+  transition: background-color 280ms ease, border-color 280ms ease;
+}
+
+.cadence-frame-sidebar-mobile {
+  background-color: var(--cadence-frame-bg);
+}
+
+.cadence-frame-main {
+  background-color: var(--cadence-main-bg);
+  border-color: var(--cadence-frame-border);
+  transition: background-color 280ms ease, border-color 280ms ease;
+}
+
+/* Signature Chromatic Surfaces & Interactive Controls */
+.cadence-card {
+  background-color: var(--cadence-card-bg);
+  border: 1px solid var(--cadence-card-border);
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+              transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+              background-color 220ms ease;
+}
+
+.cadence-card-interactive {
+  background-color: var(--cadence-card-bg);
+  border: 1px solid var(--cadence-card-border);
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+              transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+              background-color 220ms ease;
+}
+
+.cadence-card-interactive:hover {
+  border-color: var(--cadence-card-hover-border);
+  transform: translateY(-2px);
+}
+
+.cadence-btn-primary {
+  background-image: var(--cadence-gradient);
+  color: #ffffff;
+  text-shadow:
+    0 -1px 0 rgba(15, 23, 42, 0.28),
+    0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+              filter 150ms ease,
+              opacity 150ms ease;
+}
+
+.cadence-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.cadence-btn-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.cadence-btn-live {
+  background-image: linear-gradient(135deg, #a21caf 0%, #c026d3 55%, #be185d 100%);
+  color: #ffffff;
+  text-shadow:
+    0 -1px 0 rgba(15, 23, 42, 0.28),
+    0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+              filter 150ms ease;
+}
+
+.cadence-btn-live:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.cadence-btn-live:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.cadence-wordmark {
+  background-image: var(--cadence-ribbon);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter:
+    drop-shadow(0 1px 0 rgba(255, 255, 255, 0.92))
+    drop-shadow(0 2px 3px rgba(15, 23, 42, 0.18));
+}
+
+html.dark .cadence-wordmark {
+  filter:
+    drop-shadow(0 -1px 0 rgba(255, 255, 255, 0.18))
+    drop-shadow(0 2px 4px rgba(2, 6, 23, 0.78));
+}
+
+.cadence-heading-embossed {
+  color: #1e293b;
+  text-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.98),
+    0 -0.5px 0 rgba(15, 23, 42, 0.18),
+    0 2px 4px rgba(15, 23, 42, 0.14),
+    0 4px 10px var(--cadence-glow-a);
+}
+
+html.dark .cadence-heading-embossed {
+  color: #e2e8f0;
+  text-shadow:
+    0 -1px 0 rgba(255, 255, 255, 0.24),
+    0 1.5px 0 rgba(2, 6, 23, 0.98),
+    0 3px 10px rgba(2, 6, 23, 0.75);
+}
+
+.cadence-subheading-embossed {
+  color: #334155;
+  text-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.94),
+    0 1.5px 2px rgba(15, 23, 42, 0.12);
+}
+
+html.dark .cadence-subheading-embossed {
+  color: #e2e8f0;
+  text-shadow:
+    0 -1px 0 rgba(255, 255, 255, 0.16),
+    0 1.5px 2px rgba(2, 6, 23, 0.92);
+}
+
+@keyframes cadenceRibbonFlow {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes cadenceViewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cadencePanelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cadenceModalEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.cadence-view-enter {
+  animation: cadenceViewEnter 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cadence-panel-enter {
+  animation: cadencePanelEnter 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cadence-modal-enter {
+  animation: cadenceModalEnter 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes cadenceEqBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.cadence-eq-bar {
+  transform-origin: bottom;
+  animation: cadenceEqBar 1.1s ease-in-out infinite;
+}
+
+@keyframes cadenceCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.cadence-stagger-1 {
+  animation: cadenceCardEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) 20ms both;
+}
+
+.cadence-stagger-2 {
+  animation: cadenceCardEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) 65ms both;
+}
+
+.cadence-stagger-3 {
+  animation: cadenceCardEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) 110ms both;
+}
+
+.cadence-stagger-4 {
+  animation: cadenceCardEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) 155ms both;
+}
+
+@keyframes cadenceBarSheen {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.cadence-bar-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.cadence-bar-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.34) 50%,
+    transparent 100%
+  );
+  transform: translateX(-120%);
+  animation: cadenceBarSheen 3.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+@keyframes cadenceOrbitSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cadence-orbit-spin {
+  transform-origin: center;
+  animation: cadenceOrbitSpin 16s linear infinite;
+}
+
+@keyframes cadenceLiveHalo {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+  70%, 100% {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+
+.cadence-live-halo {
+  transform-origin: center;
+  animation: cadenceLiveHalo 2.1s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes cadenceNetFlow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.cadence-net-flow {
+  animation: cadenceNetFlow 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

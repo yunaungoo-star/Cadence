@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getClientDeviceInfo } from '@/src/lib/device';
+import { getClientDeviceInfo, hydrateHighEntropyDeviceInfo } from '@/src/lib/device';
 import type { ClientDeviceInfo, SystemHistoryPoint, SystemSnapshot, ThresholdEvent } from '@/src/types/app';
 
 const MAX_HISTORY = 300;
@@ -53,7 +53,15 @@ export function useSystemTelemetry() {
 
   // Refresh local browser hardware, viewport, network & JS heap telemetry
   useEffect(() => {
-    const refreshClient = () => setClientDevice(getClientDeviceInfo());
+    let active = true;
+    const refreshClient = () => {
+      if (active) setClientDevice(getClientDeviceInfo());
+    };
+    void hydrateHighEntropyDeviceInfo().then((changed) => {
+      if (changed && active) {
+        refreshClient();
+      }
+    });
     const id = window.setInterval(refreshClient, 2000);
     const nav = navigator as Navigator & {
       connection?: { addEventListener?: (type: string, cb: () => void) => void; removeEventListener?: (type: string, cb: () => void) => void };
@@ -63,6 +71,7 @@ export function useSystemTelemetry() {
     window.addEventListener('resize', refreshClient);
     nav.connection?.addEventListener?.('change', refreshClient);
     return () => {
+      active = false;
       window.clearInterval(id);
       window.removeEventListener('online', refreshClient);
       window.removeEventListener('offline', refreshClient);

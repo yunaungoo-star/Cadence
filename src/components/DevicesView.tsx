@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   ChevronDown,
   ChevronUp,
@@ -11,6 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { isAndroidDeviceMeta } from '@/src/lib/device';
 import { formatBytes, formatRelativeTime, formatTimeClock } from '@/src/lib/formatters';
 import { useLanguage } from '@/src/lib/i18n';
 import { BLUEPRINT_LIMITS } from '@/src/lib/validation';
@@ -23,6 +25,10 @@ import type {
 
 interface DevicesViewProps {
   userSignedIn: boolean;
+  userEmail?: string | null;
+  authError?: string | null;
+  devicesLoaded?: boolean;
+  deviceSyncError?: string | null;
   devices: DeviceSession[];
   currentDeviceId: string;
   clientDevice: ClientDeviceInfo;
@@ -40,10 +46,23 @@ type DeviceFilter = 'all' | 'online' | 'inactive';
 const HEARTBEAT_INTERVAL_SEC = 30;
 const STALE_THRESHOLD_MS = 90_000;
 
-function getDeviceIcon(platform: string) {
-  if (/Android|iOS|iPhone/i.test(platform)) return Smartphone;
+function getDeviceIcon(platform: string, browser = '', deviceName = '') {
+  if (isAndroidDeviceMeta(platform, browser, deviceName) || /iOS|iPhone|iPad|Mobile/i.test(platform)) {
+    return Smartphone;
+  }
   if (/macOS|Windows|Linux/i.test(platform)) return Laptop;
   return Monitor;
+}
+
+function formatRuntimeSummary(browser: string, platform: string): string {
+  const cleanBrowser = browser.trim();
+  const cleanPlatform = platform.trim();
+  if (!cleanBrowser) return cleanPlatform || 'Unknown';
+  if (!cleanPlatform) return cleanBrowser;
+  if (/^(?:Android App|Android Client|Native App|Cadence Android)$/i.test(cleanBrowser) || /Android/i.test(cleanBrowser)) {
+    return `${cleanBrowser} · ${cleanPlatform}`;
+  }
+  return `${cleanBrowser} on ${cleanPlatform}`;
 }
 
 function getEffectivePresence(
@@ -63,6 +82,10 @@ function getEffectivePresence(
 
 export const DevicesView: React.FC<DevicesViewProps> = ({
   userSignedIn,
+  userEmail = null,
+  authError = null,
+  devicesLoaded = true,
+  deviceSyncError = null,
   devices,
   currentDeviceId,
   clientDevice,
@@ -262,7 +285,7 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
       </button>
     );
 
-  const CurrentIcon = getDeviceIcon(clientDevice.platform);
+  const CurrentIcon = getDeviceIcon(clientDevice.platform, clientDevice.browser, clientDevice.deviceName);
 
   return (
     <div className="space-y-6">
@@ -296,9 +319,16 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
               <Laptop className="w-3.5 h-3.5" />
             </span>
             <div>
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 font-display">
-                {t.devices.accountSyncSessions}
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 font-display">
+                  {t.devices.accountSyncSessions}
+                </h2>
+                {userSignedIn && userEmail && (
+                  <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    ({userEmail})
+                  </span>
+                )}
+              </div>
             {userSignedIn && (
               <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
                 <span>
@@ -392,7 +422,7 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>
-                      {clientDevice.browser} on {clientDevice.platform}
+                      {formatRuntimeSummary(clientDevice.browser, clientDevice.platform)}
                     </span>
                     {clientDevice.cpuCores > 0 && (
                       <>
@@ -432,6 +462,15 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
             </div>
 
             <div className="px-6 py-10 text-center">
+              {authError && (
+                <div
+                  role="alert"
+                  className="mx-auto mb-5 max-w-md px-3.5 py-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2 text-left"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                  <span>{authError}</span>
+                </div>
+              )}
               <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
                 {t.devices.signInPrompt}
               </p>
@@ -448,24 +487,61 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
             </div>
           </div>
         ) : devices.length === 0 ? (
-          <div className="px-6 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-            {t.devices.registering}
+          <div className="px-6 py-10 text-center space-y-3">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {deviceSyncError || t.devices.registering}
+            </p>
+            {onRefreshHeartbeat && (
+              <button
+                type="button"
+                onClick={() => void handleRefreshHeartbeat()}
+                disabled={syncingHeartbeat || !clientDevice.online}
+                className="cadence-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[36px] text-xs font-medium rounded-lg disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingHeartbeat ? 'animate-spin' : ''}`} />
+                <span>Register This Device</span>
+              </button>
+            )}
           </div>
         ) : filteredEntries.length === 0 ? (
           <div className="px-6 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
             {t.devices.noMatchingDevices}
           </div>
         ) : (
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          <div>
+            {(deviceSyncError || (devicesLoaded && !currentRegistered)) && (
+              <div className="px-5 py-3 bg-amber-50/80 dark:bg-amber-950/30 border-b border-amber-200/80 dark:border-amber-800/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-amber-800 dark:text-amber-200">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    {deviceSyncError ||
+                      `This browser session (${clientDevice.deviceName}) is not yet registered in cloud sync.`}
+                  </span>
+                </div>
+                {onRefreshHeartbeat && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRefreshHeartbeat()}
+                    disabled={syncingHeartbeat || !clientDevice.online}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[32px] text-xs font-medium bg-amber-600 hover:bg-amber-700 text-white rounded-lg disabled:opacity-50 self-start sm:self-auto whitespace-nowrap"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${syncingHeartbeat ? 'animate-spin' : ''}`} />
+                    <span>Register This Device</span>
+                  </button>
+                )}
+              </div>
+            )}
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
             {filteredEntries.map(({ device, isCurrent, presence }) => {
-              const Icon = getDeviceIcon(device.platform);
-              const isExpanded = toggledDetails[device.id] ?? isCurrent;
-              const taskSummary = tasksByDeviceName.get(device.deviceName);
-              const deviceScan = latestScanByDeviceId.get(device.id);
               const browserDisplay = isCurrent ? clientDevice.browser : device.browser;
               const platformDisplay = isCurrent ? clientDevice.platform : device.platform;
               const coresDisplay = isCurrent ? clientDevice.cpuCores : device.cpuCores;
               const ramDisplay = isCurrent ? clientDevice.memoryGB : device.memoryGB;
+              const isAndroid = isAndroidDeviceMeta(platformDisplay, browserDisplay, device.deviceName);
+              const Icon = getDeviceIcon(platformDisplay, browserDisplay, device.deviceName);
+              const isExpanded = toggledDetails[device.id] ?? isCurrent;
+              const taskSummary = tasksByDeviceName.get(device.deviceName);
+              const deviceScan = latestScanByDeviceId.get(device.id);
 
               const presenceText =
                 presence === 'online'
@@ -499,6 +575,15 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-900 dark:text-slate-100">
                           <span className="truncate">{device.deviceName}</span>
+                          <span
+                            className={`text-[11px] font-mono font-normal px-1.5 py-0.5 rounded-md border ${
+                              isAndroid
+                                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                                : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700/80'
+                            }`}
+                          >
+                            {platformDisplay}
+                          </span>
                           {isCurrent && (
                             <span className="text-xs font-normal text-blue-600 dark:text-blue-400">
                               {t.devices.thisDeviceTag}
@@ -515,10 +600,14 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>
-                            {browserDisplay} on {platformDisplay}
+                            {formatRuntimeSummary(browserDisplay, platformDisplay)}
                           </span>
-                          <span aria-hidden="true">·</span>
-                          <span>{coresDisplay > 0 ? `${coresDisplay} cores` : 'Cores undisclosed'}</span>
+                          {coresDisplay > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{coresDisplay} cores</span>
+                            </>
+                          )}
                           {ramDisplay > 0 && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -758,7 +847,13 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
                 </li>
               );
             })}
-          </ul>
+            </ul>
+            {devicesLoaded && counts.total === 1 && currentRegistered && !deviceSyncError && (
+              <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 text-xs text-slate-500 dark:text-slate-400">
+                Only this browser session is signed in{userEmail ? ` as ${userEmail}` : ''}. To see your other device here, open this same app link on your laptop or Android phone and tap Sign in with Google inside the app using the same account.
+              </div>
+            )}
+          </div>
         )}
       </section>
     </div>

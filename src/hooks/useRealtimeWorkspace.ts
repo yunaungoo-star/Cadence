@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -14,7 +21,12 @@ import {
   where,
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '@/src/lib/firebase';
-import { getClientDeviceInfo, setSavedDeviceName } from '@/src/lib/device';
+import {
+  getClientDeviceInfo,
+  hydrateHighEntropyDeviceInfo,
+  normalizeDeviceRecord,
+  setSavedDeviceName,
+} from '@/src/lib/device';
 import {
   BLUEPRINT_LIMITS,
   sanitizeDeviceName,
@@ -36,7 +48,55 @@ function toDateOrNull(value: unknown): Date | null {
   if (value instanceof Timestamp) {
     return value.toDate();
   }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  if (typeof value === 'object' && value !== null) {
+    const maybeTs = value as {
+      toDate?: () => Date;
+      seconds?: number;
+      _seconds?: number;
+    };
+    if (typeof maybeTs.toDate === 'function') {
+      try {
+        const d = maybeTs.toDate();
+        return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+      } catch {
+        return null;
+      }
+    }
+    const sec =
+      typeof maybeTs.seconds === 'number'
+        ? maybeTs.seconds
+        : typeof maybeTs._seconds === 'number'
+          ? maybeTs._seconds
+          : null;
+    if (sec !== null && Number.isFinite(sec)) {
+      return new Date(sec * 1000);
+    }
+  }
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return new Date(value < 1e12 ? value * 1000 : value);
+  }
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
   return null;
+}
+
+const REDIRECT_PENDING_KEY = 'cadence_auth_redirect_pending';
+
+function isTransientOfflineError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = String((error as { code?: unknown }).code || '');
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return (
+    code === 'unavailable' ||
+    msg.includes('client is offline') ||
+    msg.includes('network error') ||
+    msg.includes('failed to get document because the client is offline')
+  );
 }
 
 export function useRealtimeWorkspace() {
@@ -45,14 +105,17 @@ export function useRealtimeWorkspace() {
   const [profileReady, setProfileReady] = useState(false);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [devices, setDevices] = useState<DeviceSession[]>([]);
+  const [devicesLoaded, setDevicesLoaded] = useState(false);
   const [securityScans, setSecurityScans] = useState<SecurityScanReport[]>([]);
   const [loadingTasks, setLoadingTasks] = useState(false);
   const [syncState, setSyncState] = useState<SyncConnectionState>('signed_out');
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [deviceSyncError, setDeviceSyncError] = useState<string | null>(null);
   const [fatalError, setFatalError] = useState<Error | null>(null);
 
   const currentDeviceIdRef = useRef<string>(getClientDeviceInfo().deviceId);
+  const lastAutoSyncAttemptRef = useRef<number>(0);
 
   if (fatalError) {
     throw fatalError;
@@ -107,6 +170,11 @@ export function useRealtimeWorkspace() {
       setAuthError(null);
       return true;
     } catch (error) {
+      if (isTransientOfflineError(error)) {
+        setSyncState('offline');
+        setDeviceSyncError('Waiting for network connection to verify workspace profile.');
+        return false;
+      }
       try {
         handleFirestoreError(error, OperationType.WRITE, userPath);
       } catch (wrapped) {
@@ -122,33 +190,60 @@ export function useRealtimeWorkspace() {
     currentDeviceIdRef.current = info.deviceId;
     const devicePath = `users/${firebaseUser.uid}/devices/${info.deviceId}`;
     const deviceRef = doc(db, 'users', firebaseUser.uid, 'devices', info.deviceId);
+    const fullPayload = {
+      id: info.deviceId,
+      ownerId: firebaseUser.uid,
+      deviceName: info.deviceName,
+      platform: info.platform,
+      browser: info.browser,
+      cpuCores: info.cpuCores,
+      memoryGB: info.memoryGB,
+      isOnline,
+      createdAt: serverTimestamp(),
+      lastActiveAt: serverTimestamp(),
+    };
+    const updatePayload = {
+      deviceName: info.deviceName,
+      platform: info.platform,
+      browser: info.browser,
+      cpuCores: info.cpuCores,
+      memoryGB: info.memoryGB,
+      isOnline,
+      lastActiveAt: serverTimestamp(),
+    };
+
     try {
       const snap = await getDoc(deviceRef);
-      if (!snap.exists()) {
-        await setDoc(deviceRef, {
-          id: info.deviceId,
-          ownerId: firebaseUser.uid,
-          deviceName: info.deviceName,
-          platform: info.platform,
-          browser: info.browser,
-          cpuCores: info.cpuCores,
-          memoryGB: info.memoryGB,
-          isOnline,
-          createdAt: serverTimestamp(),
-          lastActiveAt: serverTimestamp(),
-        });
+      const existingData = snap.exists() ? snap.data() : null;
+      const canUpdateExisting =
+        Boolean(existingData) &&
+        Boolean(existingData?.createdAt) &&
+        existingData?.id === info.deviceId &&
+        existingData?.ownerId === firebaseUser.uid;
+
+      if (!canUpdateExisting) {
+        await setDoc(deviceRef, fullPayload);
       } else {
-        await updateDoc(deviceRef, {
-          deviceName: info.deviceName,
-          platform: info.platform,
-          browser: info.browser,
-          cpuCores: info.cpuCores,
-          memoryGB: info.memoryGB,
-          isOnline,
-          lastActiveAt: serverTimestamp(),
-        });
+        try {
+          await updateDoc(deviceRef, updatePayload);
+        } catch (updateErr) {
+          const code = String((updateErr as { code?: unknown })?.code || '');
+          if (code === 'not-found') {
+            await setDoc(deviceRef, fullPayload);
+          } else {
+            throw updateErr;
+          }
+        }
       }
+      setDeviceSyncError(null);
     } catch (error) {
+      if (isTransientOfflineError(error)) {
+        setSyncState('offline');
+        setDeviceSyncError('Waiting for network connection to register this device.');
+        return;
+      }
+      const msg = error instanceof Error ? error.message : String(error);
+      setDeviceSyncError(msg);
       try {
         handleFirestoreError(error, OperationType.WRITE, devicePath);
       } catch (wrapped) {
@@ -159,10 +254,44 @@ export function useRealtimeWorkspace() {
 
   // Auth listener
   useEffect(() => {
+    let active = true;
+
+    void getRedirectResult(auth)
+      .then((result) => {
+        if (!active) return;
+        let hadPendingRedirect = false;
+        try {
+          hadPendingRedirect = sessionStorage.getItem(REDIRECT_PENDING_KEY) === '1';
+          sessionStorage.removeItem(REDIRECT_PENDING_KEY);
+        } catch {
+          // ignore storage errors
+        }
+        if (hadPendingRedirect && !result?.user && !auth.currentUser) {
+          setAuthError(
+            'Google sign-in redirect did not complete (mobile browser may block cross-site cookies). Allow popups for this site and tap Sign in with Google again.',
+          );
+        }
+      })
+      .catch((error) => {
+        if (!active) return;
+        try {
+          sessionStorage.removeItem(REDIRECT_PENDING_KEY);
+        } catch {
+          // ignore
+        }
+        const msg = error instanceof Error ? error.message : 'Unable to complete Google sign-in.';
+        if (!msg.includes('popup-closed-by-user')) {
+          setAuthError(msg);
+        }
+      });
+
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      if (!active) return;
       setUser(nextUser);
       setAuthReady(true);
       setProfileReady(false);
+      setDevicesLoaded(false);
+      setDeviceSyncError(null);
 
       if (!nextUser) {
         setTasks([]);
@@ -176,54 +305,80 @@ export function useRealtimeWorkspace() {
       setLoadingTasks(true);
       setSyncState(navigator.onLine ? 'syncing' : 'offline');
       const profileOk = await ensureUserProfile(nextUser);
-      if (!profileOk || auth.currentUser?.uid !== nextUser.uid) {
+      if (!active || !profileOk || auth.currentUser?.uid !== nextUser.uid) {
         setLoadingTasks(false);
         if (!profileOk) setSyncState('signed_out');
         return;
       }
+
       await syncCurrentDevice(nextUser, navigator.onLine);
-      if (auth.currentUser?.uid === nextUser.uid) {
+      if (active && auth.currentUser?.uid === nextUser.uid) {
         setProfileReady(true);
       }
+
+      // Enrich Android model / OS version in background and re-sync if updated
+      void hydrateHighEntropyDeviceInfo().then((changed) => {
+        if (changed && active && auth.currentUser?.uid === nextUser.uid) {
+          void syncCurrentDevice(nextUser, navigator.onLine);
+        }
+      });
     });
 
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, [ensureUserProfile, syncCurrentDevice]);
 
-  // Network online/offline + periodic device heartbeat
+  // Network online/offline + periodic device heartbeat (also retries profile setup if initially offline)
   useEffect(() => {
-    if (!user || !profileReady) return;
+    if (!user) return;
+
+    const retryBootstrapAndSync = async () => {
+      if (!profileReady) {
+        const ok = await ensureUserProfile(user);
+        if (!ok || auth.currentUser?.uid !== user.uid) return;
+        await syncCurrentDevice(user, navigator.onLine);
+        setProfileReady(true);
+        return;
+      }
+      await syncCurrentDevice(user, navigator.onLine);
+    };
 
     const handleOnline = () => {
       setSyncState('syncing');
-      void syncCurrentDevice(user, true);
+      void retryBootstrapAndSync();
     };
     const handleOffline = () => {
       setSyncState('offline');
     };
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void syncCurrentDevice(user, navigator.onLine);
+    const handleResume = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void retryBootstrapAndSync();
       }
     };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pageshow', handleResume);
+    window.addEventListener('focus', handleResume);
+    document.addEventListener('visibilitychange', handleResume);
 
     const heartbeat = window.setInterval(() => {
       if (navigator.onLine && document.visibilityState === 'visible') {
-        void syncCurrentDevice(user, true);
+        void retryBootstrapAndSync();
       }
     }, 30000);
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pageshow', handleResume);
+      window.removeEventListener('focus', handleResume);
+      document.removeEventListener('visibilitychange', handleResume);
       window.clearInterval(heartbeat);
     };
-  }, [user, profileReady, syncCurrentDevice]);
+  }, [user, profileReady, ensureUserProfile, syncCurrentDevice]);
 
   // Real-time Firestore listeners for Tasks and Devices
   useEffect(() => {
@@ -288,18 +443,27 @@ export function useRealtimeWorkspace() {
       devicesQuery,
       (snapshot) => {
         const nextDevices: DeviceSession[] = snapshot.docs.map((d) => {
-          const data = d.data();
+          const data = d.data() as Record<string, unknown>;
+          const normalized = normalizeDeviceRecord(data);
+          const rawCores = Number(data.cpuCores ?? 0);
+          const rawMem = Number(data.memoryGB ?? 0);
+          const onlineFlag =
+            typeof data.isOnline === 'boolean' ? data.isOnline : Boolean(data.online);
+
           return {
             id: d.id,
             ownerId: String(data.ownerId || user.uid),
-            deviceName: String(data.deviceName || 'Web Browser'),
-            platform: String(data.platform || 'Unknown'),
-            browser: String(data.browser || 'Browser'),
-            cpuCores: Number(data.cpuCores || 0),
-            memoryGB: Number(data.memoryGB || 0),
-            isOnline: Boolean(data.isOnline),
-            createdAt: toDateOrNull(data.createdAt),
-            lastActiveAt: toDateOrNull(data.lastActiveAt),
+            deviceName: normalized.deviceName,
+            platform: normalized.platform,
+            browser: normalized.browser,
+            cpuCores: Number.isFinite(rawCores) && rawCores >= 0 ? rawCores : 0,
+            memoryGB: Number.isFinite(rawMem) && rawMem >= 0 ? rawMem : 0,
+            isOnline: onlineFlag,
+            createdAt: toDateOrNull(data.createdAt) ?? toDateOrNull(data.registeredAt),
+            lastActiveAt:
+              toDateOrNull(data.lastActiveAt) ??
+              toDateOrNull(data.updatedAt) ??
+              toDateOrNull(data.lastSeen),
           };
         });
 
@@ -310,6 +474,7 @@ export function useRealtimeWorkspace() {
         });
 
         setDevices(nextDevices);
+        setDevicesLoaded(true);
       },
       (error) => {
         try {
@@ -370,11 +535,55 @@ export function useRealtimeWorkspace() {
     };
   }, [authReady, user, profileReady]);
 
+  // Self-heal device registration if current browser session is missing from Firestore list
+  useEffect(() => {
+    if (!authReady || !user || !profileReady || !devicesLoaded || !navigator.onLine) return;
+    const isPresent = devices.some((d) => d.id === currentDeviceIdRef.current);
+    if (isPresent) return;
+
+    const now = Date.now();
+    if (now - lastAutoSyncAttemptRef.current < 4000) return;
+    lastAutoSyncAttemptRef.current = now;
+    void syncCurrentDevice(user, true);
+  }, [authReady, user, profileReady, devicesLoaded, devices, syncCurrentDevice]);
+
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      const isTopLevelWindow = typeof window !== 'undefined' && window.self === window.top;
+      if (
+        isTopLevelWindow &&
+        (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
+      ) {
+        try {
+          sessionStorage.setItem(REDIRECT_PENDING_KEY, '1');
+        } catch {
+          // ignore
+        }
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectError) {
+          try {
+            sessionStorage.removeItem(REDIRECT_PENDING_KEY);
+          } catch {
+            // ignore
+          }
+          const redirectMsg =
+            redirectError instanceof Error ? redirectError.message : 'Unable to sign in with Google.';
+          setAuthError(redirectMsg);
+          return;
+        }
+      }
+      if (code === 'auth/popup-blocked') {
+        setAuthError(
+          'Google sign-in popup was blocked. Allow popups for this site or open Cadence in a full browser tab, then tap Sign in with Google again.',
+        );
+        return;
+      }
       const msg = error instanceof Error ? error.message : 'Unable to sign in with Google.';
       if (!msg.includes('popup-closed-by-user')) {
         setAuthError(msg);
@@ -580,9 +789,14 @@ export function useRealtimeWorkspace() {
   );
 
   const refreshDeviceHeartbeat = useCallback(async (): Promise<void> => {
-    if (!user || !profileReady) return;
+    if (!user) return;
+    if (!profileReady) {
+      const ok = await ensureUserProfile(user);
+      if (!ok) return;
+      setProfileReady(true);
+    }
     await syncCurrentDevice(user, navigator.onLine);
-  }, [user, profileReady, syncCurrentDevice]);
+  }, [user, profileReady, ensureUserProfile, syncCurrentDevice]);
 
   const removeDeviceSession = useCallback(
     async (deviceId: string): Promise<void> => {
@@ -666,11 +880,13 @@ export function useRealtimeWorkspace() {
     authReady,
     tasks,
     devices,
+    devicesLoaded,
     securityScans,
     loadingTasks,
     syncState,
     lastSyncedAt,
     authError,
+    deviceSyncError,
     currentDeviceId: currentDeviceIdRef.current,
     signInWithGoogle,
     signOutUser,

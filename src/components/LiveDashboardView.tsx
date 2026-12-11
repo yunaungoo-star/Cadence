@@ -28,6 +28,7 @@ import {
   Server,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   TrendingDown,
   TrendingUp,
   Users,
@@ -37,6 +38,7 @@ import {
 } from 'lucide-react';
 import { LiveDashboardIcon } from '@/src/components/CadenceIcons';
 import type { TelemetryThresholds } from '@/src/hooks/useSystemTelemetry';
+import { isAndroidDeviceMeta } from '@/src/lib/device';
 import { formatBytes, formatRelativeTime, formatTimeClock, formatUptime } from '@/src/lib/formatters';
 import { useLanguage } from '@/src/lib/i18n';
 import type {
@@ -1085,7 +1087,11 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
           <div>
             <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 mb-2">
               <span className="inline-flex items-center gap-1.5 font-medium">
-                <Laptop className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                {isAndroidDeviceMeta(clientDevice.platform, clientDevice.browser, clientDevice.deviceName) ? (
+                  <Smartphone className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                ) : (
+                  <Laptop className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                )}
                 <span>{t.nav.devices}</span>
               </span>
               {clientDevice.downlinkMbps !== null && (
@@ -1103,7 +1109,9 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                     : clientDevice.browser}
                 </div>
                 <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                  {clientDevice.platform} · {clientDevice.cpuCores}c
+                  {clientDevice.cpuCores > 0
+                    ? `${clientDevice.platform} · ${clientDevice.cpuCores}c`
+                    : clientDevice.platform}
                 </div>
               </div>
 

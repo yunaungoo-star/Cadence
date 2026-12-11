@@ -593,6 +593,10 @@ function CadenceWorkspace() {
             {activeTab === 'devices' && (
               <DevicesView
                 userSignedIn={Boolean(workspace.user)}
+                userEmail={workspace.user?.email ?? null}
+                authError={workspace.authError}
+                devicesLoaded={workspace.devicesLoaded}
+                deviceSyncError={workspace.deviceSyncError}
                 devices={workspace.devices}
                 currentDeviceId={workspace.currentDeviceId}
                 clientDevice={telemetry.clientDevice}

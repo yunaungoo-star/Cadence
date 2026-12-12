@@ -912,7 +912,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                   )}
                   {summary.inProgressCount > 0 && (
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-blue-600 to-indigo-500 cadence-bar-sheen transition-all duration-300"
+                      className="h-full rounded-full bg-gradient-to-r from-blue-600 to-blue-400 cadence-bar-sheen transition-all duration-300"
                       style={{ width: `${(summary.inProgressCount / summary.activeCount) * 100}%` }}
                       title={`${summary.inProgressCount} ${t.status.in_progress}`}
                     />
@@ -1564,7 +1564,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                           onMouseEnter={() => setHoveredBarIdx(idx)}
                           onFocus={() => setHoveredBarIdx(idx)}
                           aria-label={`${formatTimeClock(pt.timestamp)}: ${pt.value.toFixed(spectrumData.decimals)}${spectrumData.unit}`}
-                          className="flex-1 h-full flex items-end focus:outline-none group/bar"
+                          className="flex-1 h-full flex items-end rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 group/bar"
                         >
                           <span
                             className={`w-full rounded-t-[3px] bg-gradient-to-t ${barGradient} transition-all duration-200 ${
@@ -1733,7 +1733,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenTab('system')}
-                  className="font-sans text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+                  className="font-sans text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
                 >
                   <span>{t.dashboard.openMonitorBtn}</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
@@ -1765,7 +1765,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
                       <div
-                        className={`h-full bg-gradient-to-r from-blue-600 to-indigo-500 transition-all duration-300 ${
+                        className={`h-full bg-gradient-to-r from-blue-600 to-blue-400 transition-all duration-300 ${
                           core.usagePercent >= 40 ? 'cadence-bar-sheen' : ''
                         }`}
                         style={{ width: `${Math.min(100, core.userPercent)}%` }}
@@ -1802,7 +1802,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenTab('tasks')}
-                className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
+                className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
               >
                 {t.dashboard.openTasksBtn}
               </button>
@@ -1931,7 +1931,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                           key={row.key}
                           type="button"
                           onClick={() => onOpenTab('tasks')}
-                          className="w-full text-left group/prio space-y-1 focus:outline-none"
+                          className="w-full text-left group/prio space-y-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                         >
                           <div className="flex items-center justify-between text-xs">
                             <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 group-hover/prio:text-slate-900 dark:group-hover/prio:text-slate-100">
@@ -2180,7 +2180,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenTab(item.targetTab)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 rounded-md transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 rounded-md transition-colors whitespace-nowrap"
                     >
                       <span>{t.dashboard.inspectBtn}</span>
                       <ArrowUpRight className="w-3.5 h-3.5" />
@@ -2210,7 +2210,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenTab('system')}
-                  className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
+                  className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
                 >
                   {t.dashboard.openMonitorBtn}
                 </button>
@@ -2312,7 +2312,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenTab('tasks')}
-                    className="text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
+                    className="text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
                   >
                     {t.dashboard.openTasksBtn}
                   </button>

@@ -253,6 +253,8 @@ export const WorkspaceToolsPanel: React.FC<WorkspaceToolsPanelProps> = ({
       }
       setIoNotice(`${t.workspaceTools.importSuccessPrefix} ${parsedImportItems.length} ${t.workspaceTools.importSuccessSuffix}`);
       setImportText('');
+    } catch (error) {
+      setIoNotice(error instanceof Error ? error.message : 'Unable to import tasks.');
     } finally {
       setImporting(false);
     }
@@ -267,6 +269,8 @@ export const WorkspaceToolsPanel: React.FC<WorkspaceToolsPanelProps> = ({
       setArchiveNotice(
         `${t.workspaceTools.archivedSuccessPrefix} ${doneTasks.length} ${t.workspaceTools.archivedSuccessSuffix}`
       );
+    } catch (error) {
+      setArchiveNotice(error instanceof Error ? error.message : 'Unable to archive completed tasks.');
     } finally {
       setArchivingDone(false);
     }
@@ -278,6 +282,8 @@ export const WorkspaceToolsPanel: React.FC<WorkspaceToolsPanelProps> = ({
     try {
       await onToggleArchive(taskId, false);
       setArchiveNotice(t.workspaceTools.restoredNotice);
+    } catch (error) {
+      setArchiveNotice(error instanceof Error ? error.message : 'Unable to restore task.');
     } finally {
       setBusyArchiveId(null);
     }
@@ -288,6 +294,8 @@ export const WorkspaceToolsPanel: React.FC<WorkspaceToolsPanelProps> = ({
     try {
       await onDeleteTask(taskId);
       setConfirmDeleteId(null);
+    } catch (error) {
+      setArchiveNotice(error instanceof Error ? error.message : 'Unable to delete task.');
     } finally {
       setBusyArchiveId(null);
     }
@@ -321,11 +329,11 @@ export const WorkspaceToolsPanel: React.FC<WorkspaceToolsPanelProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between lg:justify-end gap-2 shrink-0">
+        <div className="flex items-center justify-between lg:justify-end gap-2 w-full lg:w-auto min-w-0">
           <div
             role="tablist"
             aria-label={t.workspaceTools.title}
-            className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto"
+            className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto min-w-0"
           >
             <button
               type="button"
@@ -368,7 +376,7 @@ export const WorkspaceToolsPanel: React.FC<WorkspaceToolsPanelProps> = ({
             >
               <Archive className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
               <span>{t.workspaceTools.tabArchive}</span>
-              <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500">
+              <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
                 ({archivedTasks.length})
               </span>
             </button>
@@ -403,7 +411,7 @@ export const WorkspaceToolsPanel: React.FC<WorkspaceToolsPanelProps> = ({
                       onClick={() => focusTimer.selectPreset(preset.minutes)}
                       className={`px-2.5 py-1 text-xs font-medium font-mono tabular-nums rounded-md transition-colors whitespace-nowrap ${
                         selected
-                          ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                          ? 'bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-400 shadow-xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                       }`}
                     >

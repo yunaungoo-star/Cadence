@@ -145,6 +145,7 @@ interface SystemSnapshot {
 const HISTORY_LIMIT = 300; // 5 minutes at 1s interval
 const history: SystemHistoryPoint[] = [];
 const sseClients = new Set<express.Response>();
+const sseCleanupHandlers = new Map<express.Response, () => void>();
 
 const eventLoopHistogram = monitorEventLoopDelay({ resolution: 20 });
 eventLoopHistogram.enable();
@@ -596,49 +597,138 @@ function sampleSystem(): SystemSnapshot {
 
 let latestSnapshot = sampleSystem();
 
-setInterval(() => {
+const systemSamplerInterval = setInterval(() => {
   latestSnapshot = sampleSystem();
   if (sseClients.size > 0) {
     const payload = `data: ${JSON.stringify(latestSnapshot)}\n\n`;
-    for (const res of sseClients) {
+    for (const res of Array.from(sseClients)) {
       try {
         res.write(payload);
       } catch {
-        sseClients.delete(res);
+        const cleanup = sseCleanupHandlers.get(res);
+        if (cleanup) {
+          cleanup();
+        } else {
+          sseClients.delete(res);
+        }
       }
     }
   }
 }, 1000);
+systemSamplerInterval.unref();
+
+function getClientIpKey(req: express.Request): string {
+  const raw = req.ip || req.socket?.remoteAddress || 'unknown';
+  return String(raw).slice(0, 64);
+}
+
+interface RateLimitBucket {
+  count: number;
+  resetAt: number;
+}
+
+function createRateLimiter(options: {
+  windowMs: number;
+  maxRequests: number;
+  maxTrackedIps?: number;
+}): express.RequestHandler {
+  const buckets = new Map<string, RateLimitBucket>();
+  const maxTracked = options.maxTrackedIps ?? 1000;
+
+  return (req, res, next) => {
+    const now = Date.now();
+    if (buckets.size >= maxTracked) {
+      for (const [k, v] of buckets.entries()) {
+        if (now >= v.resetAt) buckets.delete(k);
+      }
+    }
+
+    const key = getClientIpKey(req);
+    const existing = buckets.get(key);
+    if (!existing || now >= existing.resetAt) {
+      if (buckets.size >= maxTracked) {
+        const oldestKey = buckets.keys().next().value;
+        if (oldestKey !== undefined) buckets.delete(oldestKey);
+      }
+      buckets.set(key, { count: 1, resetAt: now + options.windowMs });
+      next();
+      return;
+    }
+
+    existing.count += 1;
+    if (existing.count > options.maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: 'Rate limit exceeded. Please retry shortly.' });
+      return;
+    }
+
+    next();
+  };
+}
 
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '64kb' }));
+  app.set('trust proxy', 1);
 
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    if (req.path.startsWith('/api/')) {
+
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+    if (req.secure || forwardedProto.includes('https')) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+
+    if (req.path === '/api' || req.path.startsWith('/api/')) {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     }
     next();
   });
 
+  // Guard /api endpoints before body parsing: Cadence /api routes are read-only GET/HEAD telemetry endpoints
+  app.use('/api', (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.setHeader('Allow', 'GET, HEAD');
+      res.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
+    next();
+  });
+
+  app.use('/api', express.json({ limit: '64kb' }));
+  app.use('/api', (err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err instanceof SyntaxError || (typeof err === 'object' && err !== null && 'type' in err && (err as { type?: string }).type === 'entity.parse.failed')) {
+      res.status(400).json({ error: 'Invalid JSON request payload' });
+      return;
+    }
+    if (typeof err === 'object' && err !== null && 'type' in err && (err as { type?: string }).type === 'entity.too.large') {
+      res.status(413).json({ error: 'Request payload too large' });
+      return;
+    }
+    next(err);
+  });
+
+  const statsLimiter = createRateLimiter({ windowMs: 30_000, maxRequests: 90 });
+  const probeLimiter = createRateLimiter({ windowMs: 30_000, maxRequests: 30 });
+  const securityScanLimiter = createRateLimiter({ windowMs: 30_000, maxRequests: 30 });
+
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, timestamp: Date.now() });
   });
 
-  app.get('/api/system/stats', (_req, res) => {
+  app.get('/api/system/stats', statsLimiter, (_req, res) => {
     res.json({
       snapshot: latestSnapshot,
       history,
     });
   });
 
-  app.get('/api/network/probe', async (_req, res) => {
-    const targets = [os.hostname(), 'localhost', 'dns.google'];
+  app.get('/api/network/probe', probeLimiter, async (_req, res) => {
+    const targets = Array.from(new Set([os.hostname().trim(), 'localhost', 'dns.google'].filter(Boolean)));
     const dnsTargets = await Promise.all(
       targets.map(async (host) => {
         const started = performance.now();
@@ -673,9 +763,13 @@ async function startServer() {
   });
 
   const MAX_SSE_CLIENTS = 100;
+  const MAX_SSE_CLIENTS_PER_IP = 15;
+  const sseClientsByIp = new Map<string, number>();
 
   app.get('/api/system/stream', (req, res) => {
-    if (sseClients.size >= MAX_SSE_CLIENTS) {
+    const clientIp = getClientIpKey(req);
+    const activeForIp = sseClientsByIp.get(clientIp) ?? 0;
+    if (sseClients.size >= MAX_SSE_CLIENTS || activeForIp >= MAX_SSE_CLIENTS_PER_IP) {
       res.status(503).json({ error: 'Telemetry stream capacity reached' });
       return;
     }
@@ -687,25 +781,53 @@ async function startServer() {
     res.flushHeaders?.();
 
     sseClients.add(res);
-    const initial = { ...latestSnapshot, activeTelemetryClients: sseClients.size };
-    res.write(`data: ${JSON.stringify(initial)}\n\n`);
+    sseClientsByIp.set(clientIp, activeForIp + 1);
 
-    const keepAlive = setInterval(() => {
+    let closed = false;
+    let keepAlive: ReturnType<typeof setInterval> | null = null;
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      sseCleanupHandlers.delete(res);
+      if (keepAlive) {
+        clearInterval(keepAlive);
+        keepAlive = null;
+      }
+      if (sseClients.delete(res)) {
+        const current = sseClientsByIp.get(clientIp) ?? 0;
+        if (current <= 1) {
+          sseClientsByIp.delete(clientIp);
+        } else {
+          sseClientsByIp.set(clientIp, current - 1);
+        }
+      }
+    };
+    sseCleanupHandlers.set(res, cleanup);
+
+    try {
+      const initial = { ...latestSnapshot, activeTelemetryClients: sseClients.size };
+      res.write(`data: ${JSON.stringify(initial)}\n\n`);
+    } catch {
+      cleanup();
+      return;
+    }
+
+    keepAlive = setInterval(() => {
       try {
         res.write(': keepalive\n\n');
       } catch {
-        clearInterval(keepAlive);
-        sseClients.delete(res);
+        cleanup();
       }
     }, 15000);
+    keepAlive.unref();
 
-    req.on('close', () => {
-      clearInterval(keepAlive);
-      sseClients.delete(res);
-    });
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+    res.on('error', cleanup);
   });
 
-  app.get('/api/system/security-scan', (req, res) => {
+  app.get('/api/system/security-scan', securityScanLimiter, (req, res) => {
     const snap = sampleSystem();
     latestSnapshot = snap;
     const checks: Array<{
@@ -858,6 +980,16 @@ async function startServer() {
       res.sendFile(indexHtmlPath);
     });
   }
+
+  app.use((err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('Unhandled Express error:', err instanceof Error ? err.message : 'Unknown error');
+    if (res.headersSent) return;
+    if (req.path === '/api' || req.path.startsWith('/api/')) {
+      res.status(500).json({ error: 'Internal telemetry server error' });
+      return;
+    }
+    res.status(500).type('text/plain').send('Internal server error');
+  });
 
   const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, '0.0.0.0', () => {

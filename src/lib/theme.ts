@@ -15,12 +15,26 @@ export interface ThemeSwatchOption {
 }
 
 export const THEME_SWATCHES: ThemeSwatchOption[] = [
-  { id: 'cobalt', swatchHex: '#2563eb', swatchEndHex: '#06b6d4' },
-  { id: 'emerald', swatchHex: '#059669', swatchEndHex: '#0ea5e9' },
-  { id: 'indigo', swatchHex: '#4f46e5', swatchEndHex: '#a855f7' },
-  { id: 'amber', swatchHex: '#d97706', swatchEndHex: '#f43f5e' },
-  { id: 'rose', swatchHex: '#e11d48', swatchEndHex: '#f97316' },
+  { id: 'cobalt', swatchHex: '#2563eb', swatchEndHex: '#0284c7' },
+  { id: 'emerald', swatchHex: '#059669', swatchEndHex: '#14b8a6' },
+  { id: 'indigo', swatchHex: '#4f46e5', swatchEndHex: '#818cf8' },
+  { id: 'amber', swatchHex: '#d97706', swatchEndHex: '#fbbf24' },
+  { id: 'rose', swatchHex: '#e11d48', swatchEndHex: '#fb7185' },
 ];
+
+const META_THEME_COLORS: Record<ResolvedPalette, { light: string; dark: string }> = {
+  cobalt: { light: '#cfe2ff', dark: '#070d1c' },
+  emerald: { light: '#c7f4df', dark: '#04130d' },
+  indigo: { light: '#d9defe', dark: '#080a1e' },
+  amber: { light: '#fde4ad', dark: '#150e04' },
+  rose: { light: '#fdd2db', dark: '#240c16' },
+  crimson: { light: '#fed3d3', dark: '#170808' },
+  fuchsia: { light: '#f5d0fe', dark: '#16071c' },
+};
+
+export function getThemeMetaColor(palette: ResolvedPalette, appearance: ThemeAppearance): string {
+  return META_THEME_COLORS[palette]?.[appearance] ?? META_THEME_COLORS.fuchsia[appearance];
+}
 
 export function loadInitialAppearance(): ThemeAppearance {
   try {

@@ -330,8 +330,10 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
     const a = document.createElement('a');
     a.href = url;
     a.download = `cadence-network-${Date.now()}.json`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleLogNetworkIssue = async () => {
@@ -648,9 +650,9 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
 
             <div className="mt-3.5 h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex gap-0.5 p-0.5">
               {interfaces.length > 0 ? (
-                interfaces.map((iface) => (
+                interfaces.map((iface, idx) => (
                   <span
-                    key={iface.name}
+                    key={`${iface.name}-${idx}`}
                     title={`${iface.name} · ${iface.status}`}
                     className={`flex-1 h-full rounded-full transition-all duration-300 ${
                       iface.status === 'degraded'
@@ -858,13 +860,13 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
               </g>
 
               {/* Links: Client -> Interfaces */}
-              {topologyNodes.ifaceNodes.map(({ iface, x, y }) => {
+              {topologyNodes.ifaceNodes.map(({ iface, x, y }, idx) => {
                 const cx1 = (topologyNodes.client.x + x) / 2;
                 const d = `M ${topologyNodes.client.x + 36} ${topologyNodes.client.y} C ${cx1} ${topologyNodes.client.y}, ${cx1} ${y}, ${x - 42} ${y}`;
                 const activeTraffic = iface.rxBytesPerSec + iface.txBytesPerSec > 0 || !iface.internal;
                 return (
                   <path
-                    key={`link-c-${iface.name}`}
+                    key={`link-c-${iface.name}-${idx}`}
                     d={d}
                     fill="none"
                     stroke={
@@ -882,13 +884,13 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
               })}
 
               {/* Links: Interfaces -> Host */}
-              {topologyNodes.ifaceNodes.map(({ iface, x, y }) => {
+              {topologyNodes.ifaceNodes.map(({ iface, x, y }, idx) => {
                 const cx1 = (x + topologyNodes.host.x) / 2;
                 const d = `M ${x + 42} ${y} C ${cx1} ${y}, ${cx1} ${topologyNodes.host.y}, ${topologyNodes.host.x - 42} ${topologyNodes.host.y}`;
                 const activeTraffic = iface.rxBytesPerSec + iface.txBytesPerSec > 0 || iface.status === 'up';
                 return (
                   <path
-                    key={`link-h-${iface.name}`}
+                    key={`link-h-${iface.name}-${idx}`}
                     d={d}
                     fill="none"
                     stroke={
@@ -935,8 +937,17 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
               {/* Client Node */}
               <g
                 transform={`translate(${topologyNodes.client.x}, ${topologyNodes.client.y})`}
+                role="button"
+                tabIndex={0}
+                aria-label={`Inspect client browser ${clientDevice.browser}`}
                 onClick={() => setSelectedNode({ kind: 'client' })}
-                className="cursor-pointer"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedNode({ kind: 'client' });
+                  }
+                }}
+                className="cursor-pointer focus:outline-none focus-visible:[&>rect]:stroke-blue-600 focus-visible:[&>rect]:stroke-2"
               >
                 <rect
                   x="-40"
@@ -975,14 +986,23 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
               </g>
 
               {/* Interface Nodes */}
-              {topologyNodes.ifaceNodes.map(({ iface, x, y }) => {
+              {topologyNodes.ifaceNodes.map(({ iface, x, y }, idx) => {
                 const selected = isSelected('iface', iface.name);
                 return (
                   <g
-                    key={`node-${iface.name}`}
+                    key={`node-${iface.name}-${idx}`}
                     transform={`translate(${x}, ${y})`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Inspect network interface ${iface.name} (${iface.status})`}
                     onClick={() => setSelectedNode({ kind: 'iface', name: iface.name })}
-                    className="cursor-pointer"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedNode({ kind: 'iface', name: iface.name });
+                      }
+                    }}
+                    className="cursor-pointer focus:outline-none focus-visible:[&>rect]:stroke-cyan-600 focus-visible:[&>rect]:stroke-2"
                   >
                     <rect
                       x="-42"
@@ -1020,7 +1040,7 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
                       x="0"
                       y="12"
                       textAnchor="middle"
-                      className="fill-cyan-600 dark:fill-cyan-400 text-[9.5px] font-mono tabular-nums"
+                      className="fill-cyan-700 dark:fill-cyan-400 text-[9.5px] font-mono tabular-nums"
                     >
                       {formatBitrate(iface.rxBytesPerSec + iface.txBytesPerSec)}
                     </text>
@@ -1031,8 +1051,17 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
               {/* Host Node */}
               <g
                 transform={`translate(${topologyNodes.host.x}, ${topologyNodes.host.y})`}
+                role="button"
+                tabIndex={0}
+                aria-label={`Inspect Cadence host ${snapshot?.hostname ?? 'Cadence Host'}`}
                 onClick={() => setSelectedNode({ kind: 'host' })}
-                className="cursor-pointer"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedNode({ kind: 'host' });
+                  }
+                }}
+                className="cursor-pointer focus:outline-none focus-visible:[&>rect]:stroke-emerald-600 focus-visible:[&>rect]:stroke-2"
               >
                 <rect
                   x="-42"
@@ -1072,7 +1101,7 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
                   x="0"
                   y="22"
                   textAnchor="middle"
-                  className="fill-emerald-600 dark:fill-emerald-400 text-[9.5px] font-mono tabular-nums"
+                  className="fill-emerald-700 dark:fill-emerald-400 text-[9.5px] font-mono tabular-nums"
                 >
                   {sockets.tcpEstablished} TCP EST
                 </text>
@@ -1085,8 +1114,17 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
                   <g
                     key={`port-node-${port}`}
                     transform={`translate(${x}, ${y})`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Inspect listening TCP port ${port}`}
                     onClick={() => setSelectedNode({ kind: 'port', port })}
-                    className="cursor-pointer"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedNode({ kind: 'port', port });
+                      }
+                    }}
+                    className="cursor-pointer focus:outline-none focus-visible:[&>rect]:stroke-indigo-600 focus-visible:[&>rect]:stroke-2"
                   >
                     <rect
                       x="-44"
@@ -1112,7 +1150,7 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
                       x="0"
                       y="12"
                       textAnchor="middle"
-                      className="fill-indigo-600 dark:fill-indigo-400 text-[9.5px]"
+                      className="fill-indigo-700 dark:fill-indigo-400 text-[9.5px]"
                     >
                       {getPortServiceHint(port)}
                     </text>
@@ -1123,8 +1161,17 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
               {/* DNS Probe Node */}
               <g
                 transform={`translate(${topologyNodes.dns.x}, ${topologyNodes.dns.y})`}
+                role="button"
+                tabIndex={0}
+                aria-label="Inspect DNS probe status"
                 onClick={() => setSelectedNode({ kind: 'dns' })}
-                className="cursor-pointer"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedNode({ kind: 'dns' });
+                  }
+                }}
+                className="cursor-pointer focus:outline-none focus-visible:[&>rect]:stroke-blue-600 focus-visible:[&>rect]:stroke-2"
               >
                 <rect
                   x="-44"
@@ -1362,9 +1409,9 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
                   </span>
                 </div>
                 <div className="space-y-2">
-                  {(probeResult?.dnsTargets ?? []).map((target) => (
+                  {(probeResult?.dnsTargets ?? []).map((target, idx) => (
                     <div
-                      key={target.host}
+                      key={`${target.host}-${idx}`}
                       className="flex items-center justify-between text-xs font-mono tabular-nums"
                     >
                       <span className="text-slate-700 dark:text-slate-200 truncate">
@@ -1620,9 +1667,9 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
               </div>
             ) : (
               <div className="space-y-1.5">
-                {(probeResult?.dnsTargets ?? []).map((target) => (
+                {(probeResult?.dnsTargets ?? []).map((target, idx) => (
                   <div
-                    key={target.host}
+                    key={`${target.host}-${idx}`}
                     className="flex items-center justify-between text-xs font-mono tabular-nums"
                   >
                     <span className="text-slate-600 dark:text-slate-300 truncate">{target.host}</span>
@@ -1683,11 +1730,11 @@ export const NetworkObservabilityView: React.FC<NetworkObservabilityViewProps> =
             </thead>
             <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800/70 text-xs">
               {filteredInterfaces.length > 0 ? (
-                filteredInterfaces.map((iface) => {
+                filteredInterfaces.map((iface, idx) => {
                   const selected = isSelected('iface', iface.name);
                   return (
                     <tr
-                      key={iface.name}
+                      key={`${iface.name}-${idx}`}
                       onClick={() => setSelectedNode({ kind: 'iface', name: iface.name })}
                       className={`h-[44px] cursor-pointer transition-colors ${
                         selected

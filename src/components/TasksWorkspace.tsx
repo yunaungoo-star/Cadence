@@ -424,6 +424,8 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
       await Promise.all(validSelectedIds.map((id) => onUpdateStatus(id, nextStatus)));
       setSelectedIds([]);
       setSelectMode(false);
+    } catch (error) {
+      setQuickError(error instanceof Error ? error.message : 'Unable to update selected tasks.');
     } finally {
       setBulkBusy(false);
     }
@@ -436,6 +438,8 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
       await Promise.all(validSelectedIds.map((id) => onToggleArchive(id, true)));
       setSelectedIds([]);
       setSelectMode(false);
+    } catch (error) {
+      setQuickError(error instanceof Error ? error.message : 'Unable to archive selected tasks.');
     } finally {
       setBulkBusy(false);
     }
@@ -463,6 +467,8 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
       setQuickNotes('');
       setShowQuickNotes(false);
       setQuickDueDate('');
+    } catch (error) {
+      setQuickError(error instanceof Error ? error.message : 'Unable to save task right now.');
     } finally {
       setSubmittingQuick(false);
     }
@@ -919,6 +925,7 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
 
             <input
               type="text"
+              list="cadence-quick-categories"
               aria-label={t.editor.workspaceListLabel}
               maxLength={BLUEPRINT_LIMITS.TASK_CATEGORY_MAX_LEN}
               value={quickCategory}
@@ -926,6 +933,11 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
               placeholder={t.tasks.listPlaceholder}
               className="w-28 px-3 py-2 min-h-[40px] text-xs bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
+            <datalist id="cadence-quick-categories">
+              {categories.map((cat) => (
+                <option key={cat} value={cat} />
+              ))}
+            </datalist>
 
             <button
               type="button"
@@ -1420,7 +1432,7 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
                 )}
 
                 {colTasks.length === 0 ? (
-                  <div className="px-4 py-8 text-center text-xs text-slate-400 dark:text-slate-500">
+                  <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
                     {t.tasks.noTasksInCol} {col.title}
                   </div>
                 ) : (
@@ -1494,7 +1506,7 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
                             <button
                               type="button"
                               onClick={() => void onUpdateStatus(task.id, col.nextStatus)}
-                              className="px-2.5 py-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 rounded-md transition-colors whitespace-nowrap"
+                              className="px-2.5 py-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 rounded-md transition-colors whitespace-nowrap"
                             >
                               {col.nextLabel}
                             </button>
@@ -1544,7 +1556,7 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
               return (
                 <li
                   key={task.id}
-                  className={`group px-5 py-3.5 flex items-start justify-between gap-4 transition-colors ${
+                  className={`group px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 sm:gap-4 transition-colors ${
                     isSelected
                       ? 'bg-blue-50/50 dark:bg-blue-950/20'
                       : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
@@ -1565,20 +1577,20 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
                       type="button"
                       onClick={() => void onUpdateStatus(task.id, isDone ? 'todo' : 'done')}
                       aria-label={isDone ? `Mark "${task.title}" as To Do` : `Mark "${task.title}" as Done`}
-                      className={`mt-0.5 w-5 h-5 rounded flex items-center justify-center border transition-all active:scale-90 shrink-0 ${
+                      className={`mt-0.5 w-6 h-6 rounded-md flex items-center justify-center border transition-all active:scale-90 shrink-0 ${
                         isDone
                           ? 'bg-emerald-600 border-emerald-600 text-white'
                           : isInProgress
-                            ? 'border-blue-600 dark:border-blue-400 text-blue-600 dark:text-blue-400'
+                            ? 'border-blue-600 dark:border-blue-400 text-blue-700 dark:text-blue-400'
                             : 'border-slate-300 dark:border-slate-600 text-transparent hover:border-blue-600'
                       }`}
                     >
                       {isDone ? (
                         <Check className="w-3.5 h-3.5" />
                       ) : isInProgress ? (
-                        <Clock className="w-3 h-3" />
+                        <Clock className="w-3.5 h-3.5" />
                       ) : (
-                        <Circle className="w-3 h-3" />
+                        <Circle className="w-3.5 h-3.5" />
                       )}
                     </button>
 
@@ -1619,7 +1631,7 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
                               onClick={() =>
                                 setExpandedIds((prev) => ({ ...prev, [task.id]: !prev[task.id] }))
                               }
-                              className="mt-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                              className="mt-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline"
                             >
                               {isExpanded ? t.tasks.showLess : t.tasks.showFullNotes}
                             </button>
@@ -1647,12 +1659,12 @@ export const TasksWorkspace: React.FC<TasksWorkspaceProps> = ({
                   </div>
 
                   {/* Row Actions */}
-                  <div className="flex items-center gap-1.5 shrink-0 sm:opacity-75 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
+                  <div className="pl-9 sm:pl-0 flex items-center justify-end gap-1.5 shrink-0 sm:opacity-75 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
                     <select
                       aria-label={`Change status for ${task.title}`}
                       value={task.status}
                       onChange={(e) => void onUpdateStatus(task.id, e.target.value as TaskStatus)}
-                      className="hidden sm:block px-2 py-1 text-xs bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      className="px-2 py-1 min-h-[32px] text-xs bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
                     >
                       <option value="todo">{t.status.todo}</option>
                       <option value="in_progress">{t.status.in_progress}</option>

@@ -19,21 +19,27 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   };
 
   public static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    let parsedMessage = error.message || 'An unexpected application error occurred.';
+    const rawMessage = typeof error?.message === 'string' ? error.message.trim() : '';
+    let parsedMessage = 'An unexpected application error occurred.';
     let parsedDetails: string | null = null;
 
     try {
-      const parsed = JSON.parse(error.message) as {
-        error?: string;
-        operationType?: string;
-        path?: string;
+      const parsed = JSON.parse(rawMessage) as {
+        error?: unknown;
+        operationType?: unknown;
       };
-      if (parsed && parsed.error) {
-        parsedMessage = `Database ${parsed.operationType || 'operation'} error`;
-        parsedDetails = `${parsed.error}${parsed.path ? ` (path: ${parsed.path})` : ''}`;
+      if (parsed && typeof parsed.error === 'string' && parsed.error.trim().length > 0) {
+        const op =
+          typeof parsed.operationType === 'string' && /^[a-zA-Z_-]{1,24}$/.test(parsed.operationType)
+            ? parsed.operationType
+            : 'operation';
+        parsedMessage = `Database ${op} error`;
+        parsedDetails = parsed.error.trim().slice(0, 180);
       }
     } catch {
-      // Not a JSON-serialized FirestoreErrorInfo
+      if (rawMessage.length > 0) {
+        parsedDetails = rawMessage.slice(0, 180);
+      }
     }
 
     return {

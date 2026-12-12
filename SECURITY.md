@@ -2,20 +2,16 @@
 
 ## Supported Versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Security updates are applied directly to the active Cadence release branch.
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+| main (`0.0.x`) | :white_check_mark: |
 
 ## Reporting a Vulnerability
 
-Use this section to tell people how to report a vulnerability.
+If you discover a security issue in Cadence (client validation, Firestore security rules, or telemetry endpoints):
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+1. Do **not** open a public issue with exploit details, sensitive tokens, or internal data.
+2. Provide a clear summary including the affected component or endpoint, steps to reproduce, and potential impact.
+3. Maintainers acknowledge reports within 3 business days and prioritize fixes for verified issues affecting authentication boundaries, data isolation, or host telemetry endpoints.

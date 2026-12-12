@@ -97,7 +97,7 @@ function getPermissionStateDisplay(
   if (state === 'prompt') {
     return { label: t.security.askBeforeUse, textClass: 'text-slate-700 dark:text-slate-300' };
   }
-  return { label: t.security.notExposed, textClass: 'text-slate-400 dark:text-slate-500' };
+  return { label: t.security.notExposed, textClass: 'text-slate-500 dark:text-slate-400' };
 }
 
 export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
@@ -217,6 +217,10 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
         } else if (persistToAccount) {
           setActionNotice('Local and host security scan completed.');
         }
+      } catch (error) {
+        if (!silent) {
+          setActionNotice(error instanceof Error ? error.message : 'Unable to complete security scan.');
+        }
       } finally {
         inFlightRef.current = false;
         if (!silent) {
@@ -306,6 +310,8 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
         `Removed ${staleDevices.length} inactive or offline device ${staleDevices.length === 1 ? 'session' : 'sessions'}.`
       );
       void runScan(false, true);
+    } catch (error) {
+      setActionNotice(error instanceof Error ? error.message : 'Unable to remove inactive device sessions.');
     } finally {
       setRevokingStale(false);
     }
@@ -950,7 +956,7 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
                       <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
                         {check.title}
                       </span>
-                      <span className="text-xs text-slate-400 dark:text-slate-500">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
                         {check.scope === 'device' ? t.security.deviceScope : t.security.hostScope} · {check.category}
                       </span>
                     </div>

@@ -188,7 +188,7 @@ export const SystemTelemetryView: React.FC<SystemTelemetryViewProps> = ({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const streamText =
@@ -679,9 +679,9 @@ export const SystemTelemetryView: React.FC<SystemTelemetryViewProps> = ({
               </div>
             ) : (
               <ul className="space-y-1.5 max-h-28 overflow-y-auto pr-1">
-                {thresholdEvents.slice(0, 6).map((evt) => (
+                {thresholdEvents.slice(0, 6).map((evt, idx) => (
                   <li
-                    key={evt.id}
+                    key={`${evt.id}-${idx}`}
                     className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300"
                   >
                     <span className="flex items-center gap-1.5 truncate">

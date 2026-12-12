@@ -27,7 +27,7 @@ export const CompactSystemWidget: React.FC<CompactSystemWidgetProps> = ({
       ? 'bg-gradient-to-r from-red-600 to-rose-500'
       : cpuPct >= thresholds.cpuWarning
         ? 'bg-gradient-to-r from-amber-500 to-orange-500'
-        : 'bg-gradient-to-r from-blue-600 to-cyan-500';
+        : 'bg-gradient-to-r from-blue-600 to-blue-400';
 
   const memBarColor =
     memPct >= 92
@@ -70,7 +70,7 @@ export const CompactSystemWidget: React.FC<CompactSystemWidgetProps> = ({
         <div>
           <div className="flex items-center justify-between text-xs mb-1">
             <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
-              <Cpu className="w-3.5 h-3.5 text-blue-600 dark:text-cyan-400" aria-hidden="true" />
+              <Cpu className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
               {t.compactWidget.cpu}
             </span>
             <span className="font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100">

@@ -31,12 +31,14 @@ import { useRealtimeWorkspace } from '@/src/hooks/useRealtimeWorkspace';
 import { useSystemTelemetry } from '@/src/hooks/useSystemTelemetry';
 import { LanguageProvider, useLanguage } from '@/src/lib/i18n';
 import {
+  getThemeMetaColor,
   loadInitialAppearance,
   loadInitialPreset,
   resolveAdaptiveTheme,
   THEME_APPEARANCE_KEY,
   THEME_PRESET_KEY,
   THEME_SWATCHES,
+  type ResolvedPalette,
   type ThemeAppearance,
   type ThemePreset,
 } from '@/src/lib/theme';
@@ -70,6 +72,16 @@ function CadenceWorkspace() {
     const root = document.documentElement;
     root.classList.toggle('dark', theme === 'dark');
     root.setAttribute('data-cadence-palette', adaptiveTheme.palette);
+
+    const metaColor = getThemeMetaColor(adaptiveTheme.palette, theme);
+    let themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (!themeMeta) {
+      themeMeta = document.createElement('meta');
+      themeMeta.setAttribute('name', 'theme-color');
+      document.head.appendChild(themeMeta);
+    }
+    themeMeta.setAttribute('content', metaColor);
+
     try {
       localStorage.setItem(THEME_APPEARANCE_KEY, theme);
       localStorage.setItem(THEME_PRESET_KEY, themePreset);
@@ -165,8 +177,8 @@ function CadenceWorkspace() {
       icon: CheckSquare,
       iconBgClass: 'bg-blue-500/12 dark:bg-blue-500/20',
       iconTextClass: 'text-blue-600 dark:text-blue-400',
-      activeIconClass: 'bg-gradient-to-br from-blue-600 to-indigo-500 text-white shadow-xs',
-      activeIndicatorClass: 'bg-gradient-to-b from-blue-600 to-indigo-500',
+      activeIconClass: 'bg-gradient-to-br from-blue-600 to-blue-500 text-white shadow-xs',
+      activeIndicatorClass: 'bg-gradient-to-b from-blue-600 to-blue-500',
       iconHoverClass: 'group-hover:text-blue-600 dark:group-hover:text-blue-400',
       hoverRowClass:
         'hover:bg-white/75 dark:hover:bg-blue-950/40 hover:text-blue-700 dark:hover:text-blue-300 hover:border-blue-300/80 dark:hover:border-blue-800/70',
@@ -244,6 +256,12 @@ function CadenceWorkspace() {
     rose: t.nav.themeRose,
   };
 
+  const paletteLabelMap: Record<ResolvedPalette, string> = {
+    ...swatchLabelMap,
+    fuchsia: t.nav.themeFuchsia,
+    crimson: t.nav.themeCrimson,
+  };
+
   const liveMoodLabel =
     adaptiveTheme.moodKey === 'critical'
       ? t.nav.moodCritical
@@ -264,7 +282,9 @@ function CadenceWorkspace() {
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="lg:hidden p-2 -ml-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="cadence-sidebar"
+            className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center p-2 -ml-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -307,9 +327,10 @@ function CadenceWorkspace() {
       <div className="flex-1 flex max-w-[1440px] w-full mx-auto">
         {/* Desktop Sidebar & Mobile Drawer */}
         <aside
+          id="cadence-sidebar"
           className={`${
             mobileMenuOpen ? 'fixed inset-y-[68px] left-0 z-40 flex shadow-xl cadence-frame-sidebar-mobile' : 'hidden'
-          } lg:sticky lg:top-[68px] lg:h-[calc(100vh-68px)] lg:overflow-y-auto lg:flex flex-col justify-between w-64 shrink-0 lg:bg-transparent border-r cadence-frame-sidebar p-4 sm:p-5 gap-6`}
+          } overflow-y-auto overscroll-contain lg:sticky lg:top-[68px] lg:h-[calc(100vh-68px)] lg:flex flex-col justify-between w-64 shrink-0 lg:bg-transparent border-r cadence-frame-sidebar p-4 sm:p-5 gap-6`}
         >
           <div className="space-y-5">
             <nav className="space-y-1.5" aria-label="Workspace sections">
@@ -402,8 +423,17 @@ function CadenceWorkspace() {
                 <span className="font-medium text-slate-700 dark:text-slate-300">
                   {t.nav.themeLabel}
                 </span>
-                <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate">
-                  {themePreset === 'adaptive' ? `${t.nav.themeLive} · ${liveMoodLabel}` : swatchLabelMap[themePreset]}
+                <span
+                  className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate"
+                  title={
+                    themePreset === 'adaptive'
+                      ? `${t.nav.themeLive} · ${liveMoodLabel} (${paletteLabelMap[adaptiveTheme.palette]})`
+                      : swatchLabelMap[themePreset]
+                  }
+                >
+                  {themePreset === 'adaptive'
+                    ? `${t.nav.themeLive} · ${paletteLabelMap[adaptiveTheme.palette]}`
+                    : swatchLabelMap[themePreset]}
                 </span>
               </div>
 
@@ -418,9 +448,15 @@ function CadenceWorkspace() {
                   type="button"
                   onClick={() => setThemePreset('adaptive')}
                   aria-pressed={themePreset === 'adaptive'}
-                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                  title={`${t.nav.themeLive} (${liveMoodLabel} · ${paletteLabelMap[adaptiveTheme.palette]})`}
+                  style={
                     themePreset === 'adaptive'
-                      ? 'cadence-btn-live border-fuchsia-400/50 shadow-xs'
+                      ? { backgroundImage: 'var(--cadence-gradient)' }
+                      : undefined
+                  }
+                  className={`px-2.5 py-1 min-h-[28px] text-[11px] font-medium rounded-md border transition-all whitespace-nowrap shrink-0 ${
+                    themePreset === 'adaptive'
+                      ? 'text-white border-white/25 shadow-xs'
                       : 'bg-fuchsia-50/90 dark:bg-fuchsia-950/45 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-300/80 dark:border-fuchsia-700/70 hover:bg-fuchsia-100/90 dark:hover:bg-fuchsia-900/50'
                   }`}
                 >
@@ -439,7 +475,7 @@ function CadenceWorkspace() {
                         aria-label={label}
                         title={label}
                         aria-pressed={selected}
-                        className={`w-5 h-5 rounded-full transition-transform duration-150 hover:scale-110 active:scale-95 ${
+                        className={`w-6 h-6 rounded-full transition-transform duration-150 hover:scale-110 active:scale-95 ${
                           selected
                             ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-slate-100 ring-offset-white dark:ring-offset-slate-950 scale-105'
                             : 'opacity-85 hover:opacity-100'

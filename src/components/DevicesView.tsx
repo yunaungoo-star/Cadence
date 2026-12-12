@@ -102,6 +102,7 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
   const [toggledDetails, setToggledDetails] = useState<Record<string, boolean>>({});
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(clientDevice.deviceName);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [syncingHeartbeat, setSyncingHeartbeat] = useState(false);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
@@ -118,18 +119,26 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
 
   const handleRenameSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await onRenameDevice(nameInput);
-    setEditingName(false);
-    setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 2000);
+    setActionError(null);
+    try {
+      await onRenameDevice(nameInput);
+      setEditingName(false);
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 2000);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to rename device.');
+    }
   };
 
   const handleRefreshHeartbeat = async () => {
     if (!onRefreshHeartbeat || syncingHeartbeat) return;
     setSyncingHeartbeat(true);
+    setActionError(null);
     try {
       await onRefreshHeartbeat();
       setNowMs(Date.now());
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to refresh heartbeat.');
     } finally {
       window.setTimeout(() => setSyncingHeartbeat(false), 300);
     }
@@ -137,9 +146,12 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
 
   const handleConfirmRemove = async (deviceId: string) => {
     setRemovingId(deviceId);
+    setActionError(null);
     try {
       await onRemoveDevice(deviceId);
       setConfirmRemoveId(null);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to remove device.');
     } finally {
       setRemovingId(null);
     }
@@ -312,6 +324,23 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
         )}
       </div>
 
+      {actionError && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-xl bg-red-50 dark:bg-red-950/35 border border-red-200 dark:border-red-900/60 flex items-center justify-between gap-3 text-xs text-red-700 dark:text-red-300"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Dismiss error"
+            className="p-1 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-md shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       <section className="cadence-card rounded-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800/80 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div className="flex items-start gap-2.5">
@@ -407,7 +436,7 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
                     {clientDevice.deviceName}
-                    <span className="ml-2 text-xs font-normal text-blue-600 dark:text-blue-400">
+                    <span className="ml-2 text-xs font-normal text-blue-700 dark:text-blue-400">
                       {t.devices.thisDeviceTag}
                     </span>
                   </div>
@@ -585,7 +614,7 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
                             {platformDisplay}
                           </span>
                           {isCurrent && (
-                            <span className="text-xs font-normal text-blue-600 dark:text-blue-400">
+                            <span className="text-xs font-normal text-blue-700 dark:text-blue-400">
                               {t.devices.thisDeviceTag}
                             </span>
                           )}

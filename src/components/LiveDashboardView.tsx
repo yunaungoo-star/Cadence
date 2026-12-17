@@ -172,8 +172,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
       .sort((a, b) => b.total - a.total)
       .slice(0, 4);
 
-    const onlineDevices = devices.filter((d) => d.isOnline).length;
-    const offlineDevices = devices.filter((d) => !d.isOnline);
+    const onlineDevices = devices.length;
     const latestScan = securityScans[0] ?? null;
 
     const recentTasks = [...activeTasks]
@@ -200,7 +199,6 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
       topLists,
       onlineDevices,
       totalDevices: devices.length,
-      offlineDevices,
       latestScan,
       recentTasks,
     };
@@ -307,19 +305,6 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
         title: t.tasks.offlineQueue,
         detail: `Local edits are preserved and will replicate automatically when connection returns.`,
         targetTab: 'activity',
-      });
-    }
-
-    if (userSignedIn && summary.offlineDevices.length > 0) {
-      items.push({
-        id: 'offline-devices',
-        severity: 'warning',
-        title: `${summary.offlineDevices.length} offline registered ${summary.offlineDevices.length === 1 ? 'device' : 'devices'}`,
-        detail: summary.offlineDevices
-          .slice(0, 3)
-          .map((d) => d.deviceName)
-          .join(', '),
-        targetTab: 'devices',
       });
     }
 
@@ -665,7 +650,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
       const angle = (idx / count) * Math.PI * 2 - Math.PI / 2;
       const cx = 24 + Math.cos(angle) * 16;
       const cy = 24 + Math.sin(angle) * 16;
-      const online = sample ? sample[idx].isOnline : clientDevice.online;
+      const online = sample ? true : clientDevice.online;
       return { cx, cy, online, key: sample ? sample[idx].id : `local-${idx}` };
     });
   }, [userSignedIn, devices, clientDevice.online]);
@@ -1105,7 +1090,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
               <div className="min-w-0">
                 <div className="text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100 truncate">
                   {userSignedIn
-                    ? `${summary.onlineDevices} / ${summary.totalDevices} ${t.devices.online}`
+                    ? `${summary.onlineDevices} ${summary.onlineDevices === 1 ? t.tasks.deviceSingular : t.tasks.devicePlural} ${t.devices.online}`
                     : clientDevice.browser}
                 </div>
                 <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5 truncate">
@@ -1187,12 +1172,8 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                 devices.slice(0, 10).map((device) => (
                   <span
                     key={device.id}
-                    title={`${device.deviceName} · ${device.isOnline ? t.devices.online : t.devices.offline}`}
-                    className={`flex-1 h-full rounded-sm transition-all duration-300 ${
-                      device.isOnline
-                        ? 'bg-gradient-to-r from-cyan-500 to-sky-500 cadence-bar-sheen'
-                        : 'bg-slate-200 dark:bg-slate-800'
-                    }`}
+                    title={`${device.deviceName} · ${t.devices.online}`}
+                    className="flex-1 h-full rounded-sm transition-all duration-300 bg-gradient-to-r from-cyan-500 to-sky-500 cadence-bar-sheen"
                   />
                 ))
               ) : (

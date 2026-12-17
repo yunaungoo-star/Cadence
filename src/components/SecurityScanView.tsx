@@ -14,6 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { isDeviceActiveAndFunctional } from '@/src/lib/device';
 import { formatRelativeTime, formatTimeClock } from '@/src/lib/formatters';
 import { useLanguage, type TranslationSet } from '@/src/lib/i18n';
 import {
@@ -135,6 +136,14 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
   const cpuPct = snapshot?.cpu.usagePercent ?? 0;
   const memPct = snapshot?.memory.usedPercent ?? 0;
   const telemetryAlert = cpuPct >= thresholds.cpuWarning || memPct >= thresholds.memWarning;
+
+  const activeDevices = useMemo(
+    () =>
+      userSignedIn
+        ? devices.filter((d) => isDeviceActiveAndFunctional(d, currentDeviceId, clientDevice.online, nowMs))
+        : [],
+    [userSignedIn, devices, currentDeviceId, clientDevice.online, nowMs]
+  );
 
   const staleDevices = useMemo(
     () => (userSignedIn ? findStaleDevices(devices, currentDeviceId) : []),
@@ -617,13 +626,13 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
             </span>
           </div>
           <div className="text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-            {userSignedIn ? `${devices.length} ${devices.length === 1 ? 'Session' : 'Sessions'}` : t.activity.signedOut}
+            {userSignedIn ? `${activeDevices.length} ${activeDevices.length === 1 ? 'Device' : 'Devices'}` : t.activity.signedOut}
           </div>
           <div className="mt-2.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
             {userSignedIn
               ? staleDevices.length > 0
-                ? `${staleDevices.length} offline or stale`
-                : 'No stale sessions detected'
+                ? `${staleDevices.length} inactive awaiting cleanup`
+                : 'All active sessions are healthy'
               : 'Sign in to audit synced devices'}
           </div>
         </div>

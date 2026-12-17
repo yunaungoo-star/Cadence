@@ -29,6 +29,7 @@ import { TaskEditorModal } from '@/src/components/TaskEditorModal';
 import { TasksWorkspace } from '@/src/components/TasksWorkspace';
 import { useRealtimeWorkspace } from '@/src/hooks/useRealtimeWorkspace';
 import { useSystemTelemetry } from '@/src/hooks/useSystemTelemetry';
+import { isDeviceActiveAndFunctional, sortActiveDevices } from '@/src/lib/device';
 import { LanguageProvider, useLanguage } from '@/src/lib/i18n';
 import {
   getThemeMetaColor,
@@ -52,9 +53,28 @@ function CadenceWorkspace() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
+  const [deviceNowMs, setDeviceNowMs] = useState<number>(() => Date.now());
 
   const telemetry = useSystemTelemetry();
   const workspace = useRealtimeWorkspace();
+
+  useEffect(() => {
+    if (!workspace.user) return;
+    setDeviceNowMs(Date.now());
+    const id = window.setInterval(() => setDeviceNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, [workspace.user]);
+
+  const activeDevices = useMemo(
+    () =>
+      sortActiveDevices(
+        workspace.devices.filter((d) =>
+          isDeviceActiveAndFunctional(d, workspace.currentDeviceId, telemetry.clientDevice.online, deviceNowMs)
+        ),
+        workspace.currentDeviceId
+      ),
+    [workspace.devices, workspace.currentDeviceId, telemetry.clientDevice.online, deviceNowMs]
+  );
 
   const adaptiveTheme = useMemo(
     () =>
@@ -566,8 +586,8 @@ function CadenceWorkspace() {
                 syncState={workspace.syncState}
                 lastSyncedAt={workspace.lastSyncedAt}
                 categories={categories}
-                onlineDeviceCount={workspace.devices.filter((d) => d.isOnline).length}
-                totalDeviceCount={workspace.devices.length}
+                onlineDeviceCount={activeDevices.length}
+                totalDeviceCount={activeDevices.length}
                 onSignIn={workspace.signInWithGoogle}
                 onCreateTask={workspace.createTask}
                 onUpdateStatus={workspace.updateTaskStatus}
@@ -586,7 +606,7 @@ function CadenceWorkspace() {
                 thresholds={telemetry.thresholds}
                 thresholdEvents={telemetry.thresholdEvents}
                 clientDevice={telemetry.clientDevice}
-                devices={workspace.devices}
+                devices={activeDevices}
                 tasks={workspace.tasks}
                 securityScans={workspace.securityScans}
                 syncState={workspace.syncState}

@@ -12,7 +12,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { isAndroidDeviceMeta } from '@/src/lib/device';
+import {
+  DEVICE_HEARTBEAT_INTERVAL_MS,
+  isAndroidDeviceMeta,
+  isDeviceActiveAndFunctional,
+  sortActiveDevices,
+} from '@/src/lib/device';
 import { formatBytes, formatRelativeTime, formatTimeClock } from '@/src/lib/formatters';
 import { useLanguage } from '@/src/lib/i18n';
 import { BLUEPRINT_LIMITS } from '@/src/lib/validation';
@@ -40,11 +45,7 @@ interface DevicesViewProps {
   onRemoveDevice: (deviceId: string) => Promise<void>;
 }
 
-type DevicePresence = 'online' | 'idle' | 'offline';
-type DeviceFilter = 'all' | 'online' | 'inactive';
-
-const HEARTBEAT_INTERVAL_SEC = 30;
-const STALE_THRESHOLD_MS = 90_000;
+const HEARTBEAT_INTERVAL_SEC = Math.round(DEVICE_HEARTBEAT_INTERVAL_MS / 1000);
 
 function getDeviceIcon(platform: string, browser = '', deviceName = '') {
   if (isAndroidDeviceMeta(platform, browser, deviceName) || /iOS|iPhone|iPad|Mobile/i.test(platform)) {
@@ -65,21 +66,6 @@ function formatRuntimeSummary(browser: string, platform: string): string {
   return `${cleanBrowser} on ${cleanPlatform}`;
 }
 
-function getEffectivePresence(
-  device: DeviceSession,
-  isCurrent: boolean,
-  clientOnline: boolean,
-  nowMs: number
-): DevicePresence {
-  if (isCurrent) {
-    return clientOnline ? 'online' : 'offline';
-  }
-  if (!device.isOnline) return 'offline';
-  if (!device.lastActiveAt) return 'idle';
-  const ageMs = nowMs - device.lastActiveAt.getTime();
-  return ageMs <= STALE_THRESHOLD_MS ? 'online' : 'idle';
-}
-
 export const DevicesView: React.FC<DevicesViewProps> = ({
   userSignedIn,
   userEmail = null,
@@ -98,7 +84,6 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
 }) => {
   const { t } = useLanguage();
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [filter, setFilter] = useState<DeviceFilter>('all');
   const [toggledDetails, setToggledDetails] = useState<Record<string, boolean>>({});
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(clientDevice.deviceName);
@@ -190,48 +175,14 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
     return map;
   }, [securityScans]);
 
-  const deviceEntries = useMemo(() => {
-    return devices
-      .map((device) => {
-        const isCurrent = device.id === currentDeviceId;
-        const presence = getEffectivePresence(device, isCurrent, clientDevice.online, nowMs);
-        return { device, isCurrent, presence };
-      })
-      .sort((a, b) => {
-        if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
-        const rank: Record<DevicePresence, number> = { online: 3, idle: 2, offline: 1 };
-        if (rank[b.presence] !== rank[a.presence]) return rank[b.presence] - rank[a.presence];
-        const ta = a.device.lastActiveAt ? a.device.lastActiveAt.getTime() : 0;
-        const tb = b.device.lastActiveAt ? b.device.lastActiveAt.getTime() : 0;
-        return tb - ta;
-      });
+  const activeDevices = useMemo(() => {
+    const filtered = devices.filter((device) =>
+      isDeviceActiveAndFunctional(device, currentDeviceId, clientDevice.online, nowMs)
+    );
+    return sortActiveDevices(filtered, currentDeviceId);
   }, [devices, currentDeviceId, clientDevice.online, nowMs]);
 
-  const counts = useMemo(() => {
-    let online = 0;
-    let idle = 0;
-    let offline = 0;
-    for (const entry of deviceEntries) {
-      if (entry.presence === 'online') online++;
-      else if (entry.presence === 'idle') idle++;
-      else offline++;
-    }
-    return {
-      total: deviceEntries.length,
-      online,
-      idle,
-      offline,
-      inactive: idle + offline,
-    };
-  }, [deviceEntries]);
-
-  const filteredEntries = useMemo(() => {
-    if (filter === 'online') return deviceEntries.filter((e) => e.presence === 'online');
-    if (filter === 'inactive') return deviceEntries.filter((e) => e.presence !== 'online');
-    return deviceEntries;
-  }, [deviceEntries, filter]);
-
-  const currentRegistered = deviceEntries.find((e) => e.isCurrent)?.device ?? null;
+  const currentRegistered = activeDevices.find((device) => device.id === currentDeviceId) ?? null;
   const nextHeartbeatSec = useMemo(() => {
     if (!currentRegistered?.lastActiveAt || !clientDevice.online) return null;
     const elapsed = Math.max(0, Math.floor((nowMs - currentRegistered.lastActiveAt.getTime()) / 1000));
@@ -358,72 +309,23 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
                   </span>
                 )}
               </div>
-            {userSignedIn && (
-              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                <span>
-                  {counts.total} {t.devices.registeredSuffix}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="text-emerald-600 dark:text-emerald-400">
-                  {counts.online} {t.devices.online}
-                </span>
-                {counts.idle > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-amber-600 dark:text-amber-400">
-                      {counts.idle} {t.devices.idle}
-                    </span>
-                  </>
-                )}
-                {counts.offline > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      {counts.offline} {t.devices.offline}
-                    </span>
-                  </>
-                )}
-                {nextHeartbeatSec !== null && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      {t.devices.nextHeartbeatPrefix} {nextHeartbeatSec}s
-                    </span>
-                  </>
-                )}
-              </div>
-            )}
+              {userSignedIn && (
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  <span className="text-emerald-600 dark:text-emerald-400">
+                    {activeDevices.length} {t.devices.registeredSuffix}
+                  </span>
+                  {nextHeartbeatSec !== null && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {t.devices.nextHeartbeatPrefix} {nextHeartbeatSec}s
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </div>
-
-          {userSignedIn && devices.length > 0 && (
-            <div
-              role="group"
-              aria-label="Filter registered devices"
-              className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-lg self-start md:self-auto"
-            >
-              {(
-                [
-                  { id: 'all', label: `${t.devices.filterAll} (${counts.total})` },
-                  { id: 'online', label: `${t.devices.filterActive} (${counts.online})` },
-                  { id: 'inactive', label: `${t.devices.filterIdleOffline} (${counts.inactive})` },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setFilter(tab.id)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    filter === tab.id
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         {!userSignedIn ? (
@@ -515,16 +417,20 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
               </button>
             </div>
           </div>
-        ) : devices.length === 0 ? (
+        ) : activeDevices.length === 0 ? (
           <div className="px-6 py-10 text-center space-y-3">
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {deviceSyncError || t.devices.registering}
+              {!devicesLoaded
+                ? t.devices.registering
+                : !clientDevice.online
+                  ? 'This browser is currently offline. Reconnect to view and sync active devices.'
+                  : deviceSyncError || t.devices.noMatchingDevices}
             </p>
-            {onRefreshHeartbeat && (
+            {onRefreshHeartbeat && clientDevice.online && (
               <button
                 type="button"
                 onClick={() => void handleRefreshHeartbeat()}
-                disabled={syncingHeartbeat || !clientDevice.online}
+                disabled={syncingHeartbeat}
                 className="cadence-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[36px] text-xs font-medium rounded-lg disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncingHeartbeat ? 'animate-spin' : ''}`} />
@@ -532,13 +438,9 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
               </button>
             )}
           </div>
-        ) : filteredEntries.length === 0 ? (
-          <div className="px-6 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-            {t.devices.noMatchingDevices}
-          </div>
         ) : (
           <div>
-            {(deviceSyncError || (devicesLoaded && !currentRegistered)) && (
+            {(deviceSyncError || (devicesLoaded && clientDevice.online && !currentRegistered)) && (
               <div className="px-5 py-3 bg-amber-50/80 dark:bg-amber-950/30 border-b border-amber-200/80 dark:border-amber-800/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-amber-800 dark:text-amber-200">
                 <div className="flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -561,7 +463,8 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
               </div>
             )}
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-            {filteredEntries.map(({ device, isCurrent, presence }) => {
+            {activeDevices.map((device) => {
+              const isCurrent = device.id === currentDeviceId;
               const browserDisplay = isCurrent ? clientDevice.browser : device.browser;
               const platformDisplay = isCurrent ? clientDevice.platform : device.platform;
               const coresDisplay = isCurrent ? clientDevice.cpuCores : device.cpuCores;
@@ -572,20 +475,6 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
               const taskSummary = tasksByDeviceName.get(device.deviceName);
               const deviceScan = latestScanByDeviceId.get(device.id);
 
-              const presenceText =
-                presence === 'online'
-                  ? t.devices.online
-                  : presence === 'idle'
-                    ? t.devices.idle
-                    : t.devices.offline;
-
-              const presenceClass =
-                presence === 'online'
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : presence === 'idle'
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-slate-400 dark:text-slate-500';
-
               return (
                 <li key={device.id} className="transition-colors">
                   <div className="px-5 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -594,9 +483,7 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
                         className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                           isCurrent
                             ? 'bg-blue-500/14 dark:bg-blue-500/22 text-blue-600 dark:text-blue-400'
-                            : presence === 'online'
-                              ? 'bg-cyan-500/12 dark:bg-cyan-500/20 text-cyan-600 dark:text-cyan-400'
-                              : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                            : 'bg-cyan-500/12 dark:bg-cyan-500/20 text-cyan-600 dark:text-cyan-400'
                         }`}
                       >
                         <Icon className="w-4 h-4" />
@@ -621,11 +508,9 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
                         </div>
 
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                          <span className={`inline-flex items-center gap-1.5 font-medium ${presenceClass}`}>
-                            {presence === 'online' && (
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-                            )}
-                            {presenceText}
+                          <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                            {t.devices.online}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>
@@ -877,9 +762,9 @@ export const DevicesView: React.FC<DevicesViewProps> = ({
               );
             })}
             </ul>
-            {devicesLoaded && counts.total === 1 && currentRegistered && !deviceSyncError && (
+            {devicesLoaded && activeDevices.length === 1 && currentRegistered && !deviceSyncError && (
               <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 text-xs text-slate-500 dark:text-slate-400">
-                Only this browser session is signed in{userEmail ? ` as ${userEmail}` : ''}. To see your other device here, open this same app link on your laptop or Android phone and tap Sign in with Google inside the app using the same account.
+                Only this active browser session is signed in{userEmail ? ` as ${userEmail}` : ''}. To see your other device here, open this same app link on your laptop or Android phone, keep it open in the foreground, and sign in with Google using the same account.
               </div>
             )}
           </div>

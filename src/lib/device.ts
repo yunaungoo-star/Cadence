@@ -1,5 +1,9 @@
-import type { ClientDeviceInfo } from '@/src/types/app';
+import type { ClientDeviceInfo, DeviceSession } from '@/src/types/app';
 import { BLUEPRINT_LIMITS, sanitizeDeviceName, sanitizeString } from '@/src/lib/validation';
+
+export const DEVICE_HEARTBEAT_INTERVAL_MS = 25_000;
+export const DEVICE_ACTIVE_WINDOW_MS = 180_000;
+export const DEVICE_DEAD_PRUNE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const DEVICE_ID_KEY = 'cadence_device_id';
 const DEVICE_NAME_KEY = 'cadence_device_name';
@@ -61,6 +65,9 @@ function isAndroidEnvironment(): boolean {
   const legacyPlatform = navigator.platform || '';
 
   if (/Android/i.test(ua) || /Android/i.test(uaPlatform)) return true;
+  if (cachedHighEntropyPlatformVer || (cachedHighEntropyModel && !/Windows|Mac|iPhone|iPad|CrOS/i.test(uaPlatform + ua))) {
+    return true;
+  }
   if (nav.userAgentData?.mobile === true && !/iPhone|iPad|iPod|iOS|Windows/i.test(uaPlatform + ua)) {
     return true;
   }
@@ -89,7 +96,7 @@ export function detectAndroidModelFromUA(): string | null {
   const match = ua.match(/Android\s+[\d.]+;\s*(?:[a-z]{2}(?:-[A-Z]{2})?;\s*)?([^;)]+)/i);
   if (!match?.[1]) return null;
 
-  let candidate = match[1].replace(/\s+Build\/.*$/i, '').replace(/\s+wv$/i, '').trim();
+  const candidate = match[1].replace(/\s+Build\/.*$/i, '').replace(/\s+wv$/i, '').trim();
   // Chrome User-Agent Reduction replaces real model with literal "K"
   if (
     !candidate ||
@@ -220,20 +227,17 @@ export function hydrateHighEntropyDeviceInfo(): Promise<boolean> {
       if (!hints) return false;
 
       let changed = false;
+      const isAndroidHint = /Android/i.test(hints.platform || '') || isAndroidEnvironment();
 
       const cleanModel = hints.model ? sanitizeString(hints.model, 40) : '';
-      if (cleanModel && cleanModel !== 'K' && cleanModel !== cachedHighEntropyModel) {
+      if (isAndroidHint && cleanModel && cleanModel !== 'K' && cleanModel !== cachedHighEntropyModel) {
         cachedHighEntropyModel = cleanModel;
         saveStoredHint(DEVICE_MODEL_KEY, cleanModel);
         changed = true;
       }
 
       const cleanVer = formatAndroidVersion(hints.platformVersion);
-      if (
-        cleanVer &&
-        (/Android/i.test(hints.platform || '') || isAndroidEnvironment()) &&
-        cleanVer !== cachedHighEntropyPlatformVer
-      ) {
+      if (cleanVer && isAndroidHint && cleanVer !== cachedHighEntropyPlatformVer) {
         cachedHighEntropyPlatformVer = cleanVer;
         saveStoredHint(DEVICE_PLATFORM_VER_KEY, cleanVer);
         changed = true;
@@ -362,7 +366,7 @@ export function getClientDeviceInfo(): ClientDeviceInfo {
 }
 
 const ANDROID_MODEL_OR_HINT_RE =
-  /\b(?:Android|EdgA|SamsungBrowser|Samsung Internet|Galaxy\s*[SMZAF]|SM-[A-Z]\d+|Pixel(?:\s+\d+)?|OnePlus|Xiaomi|Redmi|POCO|Oppo|Vivo|Realme|Nothing Phone|Xperia)\b/i;
+  /\b(?:Android|EdgA|SamsungBrowser|Samsung Internet|Galaxy\s*[SMZAF]|SM-[A-Z]\d+[A-Z0-9]*|Pixel(?:\s+\d+)?|OnePlus|Xiaomi|Redmi|POCO|Oppo|Vivo|Realme|Nothing Phone|Xperia)\b/i;
 
 export function isAndroidDeviceMeta(platform: string, browser = '', deviceName = ''): boolean {
   const combined = `${platform} ${browser} ${deviceName}`;
@@ -420,5 +424,69 @@ export function normalizeDeviceRecord(data: Record<string, unknown>): {
   }
 
   return { deviceName, platform, browser };
+}
+
+export function isDeviceFunctional(device: DeviceSession): boolean {
+  if (!device.id || !BLUEPRINT_LIMITS.ID_PATTERN.test(device.id) || device.id.length > BLUEPRINT_LIMITS.ID_MAX_LEN) {
+    return false;
+  }
+  if (!device.ownerId || !BLUEPRINT_LIMITS.ID_PATTERN.test(device.ownerId) || device.ownerId.length > BLUEPRINT_LIMITS.ID_MAX_LEN) {
+    return false;
+  }
+  const name = device.deviceName.trim();
+  const platform = device.platform.trim();
+  const browser = device.browser.trim();
+  if (!name || name.length > BLUEPRINT_LIMITS.DEVICE_NAME_MAX_LEN) {
+    return false;
+  }
+  if (!platform || /^Unknown$/i.test(platform) || platform.length > BLUEPRINT_LIMITS.DEVICE_PLATFORM_MAX_LEN) {
+    return false;
+  }
+  if (!browser || browser.length > BLUEPRINT_LIMITS.DEVICE_BROWSER_MAX_LEN) {
+    return false;
+  }
+  if (!Number.isFinite(device.cpuCores) || device.cpuCores < 0 || device.cpuCores > 1024) {
+    return false;
+  }
+  if (!Number.isFinite(device.memoryGB) || device.memoryGB < 0 || device.memoryGB > 4096) {
+    return false;
+  }
+  return true;
+}
+
+export function isDeviceActiveAndFunctional(
+  device: DeviceSession,
+  currentDeviceId: string,
+  clientOnline: boolean,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!isDeviceFunctional(device)) {
+    return false;
+  }
+  if (device.id === currentDeviceId) {
+    return clientOnline;
+  }
+  if (!device.isOnline) {
+    return false;
+  }
+  if (!device.lastActiveAt) {
+    return false;
+  }
+  const ageMs = nowMs - device.lastActiveAt.getTime();
+  return ageMs <= DEVICE_ACTIVE_WINDOW_MS;
+}
+
+export function sortActiveDevices(
+  devices: DeviceSession[],
+  currentDeviceId: string,
+): DeviceSession[] {
+  return [...devices].sort((a, b) => {
+    const aCurrent = a.id === currentDeviceId;
+    const bCurrent = b.id === currentDeviceId;
+    if (aCurrent !== bCurrent) return aCurrent ? -1 : 1;
+    const ta = a.lastActiveAt ? a.lastActiveAt.getTime() : 0;
+    const tb = b.lastActiveAt ? b.lastActiveAt.getTime() : 0;
+    return tb - ta;
+  });
 }
 

@@ -12,6 +12,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -22,8 +23,11 @@ import {
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '@/src/lib/firebase';
 import {
+  DEVICE_DEAD_PRUNE_WINDOW_MS,
+  DEVICE_HEARTBEAT_INTERVAL_MS,
   getClientDeviceInfo,
   hydrateHighEntropyDeviceInfo,
+  isDeviceFunctional,
   normalizeDeviceRecord,
   setSavedDeviceName,
 } from '@/src/lib/device';
@@ -86,6 +90,55 @@ function toDateOrNull(value: unknown): Date | null {
 }
 
 const REDIRECT_PENDING_KEY = 'cadence_auth_redirect_pending';
+const DEVICE_ALLOWED_KEYS = new Set([
+  'id',
+  'ownerId',
+  'deviceName',
+  'platform',
+  'browser',
+  'cpuCores',
+  'memoryGB',
+  'isOnline',
+  'createdAt',
+  'lastActiveAt',
+]);
+
+function isSchemaCompatibleDeviceDoc(
+  data: Record<string, unknown> | null | undefined,
+  expectedId: string,
+  expectedOwnerId: string,
+): boolean {
+  if (!data) return false;
+  const keys = Object.keys(data);
+  if (keys.length !== DEVICE_ALLOWED_KEYS.size) return false;
+  for (const key of keys) {
+    if (!DEVICE_ALLOWED_KEYS.has(key)) return false;
+  }
+  return (
+    data.id === expectedId &&
+    data.ownerId === expectedOwnerId &&
+    typeof data.deviceName === 'string' &&
+    data.deviceName.length >= 1 &&
+    data.deviceName.length <= BLUEPRINT_LIMITS.DEVICE_NAME_MAX_LEN &&
+    typeof data.platform === 'string' &&
+    data.platform.length >= 1 &&
+    data.platform.length <= BLUEPRINT_LIMITS.DEVICE_PLATFORM_MAX_LEN &&
+    typeof data.browser === 'string' &&
+    data.browser.length >= 1 &&
+    data.browser.length <= BLUEPRINT_LIMITS.DEVICE_BROWSER_MAX_LEN &&
+    typeof data.cpuCores === 'number' &&
+    Number.isFinite(data.cpuCores) &&
+    data.cpuCores >= 0 &&
+    data.cpuCores <= 1024 &&
+    typeof data.memoryGB === 'number' &&
+    Number.isFinite(data.memoryGB) &&
+    data.memoryGB >= 0 &&
+    data.memoryGB <= 4096 &&
+    typeof data.isOnline === 'boolean' &&
+    Boolean(data.createdAt) &&
+    Boolean(data.lastActiveAt)
+  );
+}
 
 function isTransientOfflineError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -113,144 +166,177 @@ export function useRealtimeWorkspace() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [deviceSyncError, setDeviceSyncError] = useState<string | null>(null);
   const [fatalError, setFatalError] = useState<Error | null>(null);
+  const [currentDeviceId, setCurrentDeviceId] = useState<string>(() => getClientDeviceInfo().deviceId);
 
-  const currentDeviceIdRef = useRef<string>(getClientDeviceInfo().deviceId);
+  const currentDeviceIdRef = useRef<string>(currentDeviceId);
   const lastAutoSyncAttemptRef = useRef<number>(0);
+  const profileSetupInFlightRef = useRef<{ uid: string; promise: Promise<boolean> } | null>(null);
+  const deviceSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const prunedDeviceIdsRef = useRef<Set<string>>(new Set());
+  const lastBackgroundHeartbeatRef = useRef<number>(0);
 
   if (fatalError) {
     throw fatalError;
   }
 
-  // Ensure /users/{uid} exists before writing or reading subcollections
-  const ensureUserProfile = useCallback(async (firebaseUser: User): Promise<boolean> => {
-    const email = sanitizeString(firebaseUser.email || '', BLUEPRINT_LIMITS.EMAIL_MAX_LEN);
-    if (email.length < 3) {
-      setAuthError('Signed-in account is missing a valid email address required for workspace sync.');
-      return false;
-    }
-    if (!firebaseUser.emailVerified) {
-      setAuthError('Your account email is not verified. Please verify your email before syncing workspace data.');
-      return false;
+  // Ensure /users/{uid} exists before writing or reading subcollections (deduplicated per UID)
+  const ensureUserProfile = useCallback((firebaseUser: User): Promise<boolean> => {
+    if (profileSetupInFlightRef.current?.uid === firebaseUser.uid) {
+      return profileSetupInFlightRef.current.promise;
     }
 
-    const userPath = `users/${firebaseUser.uid}`;
-    const userRef = doc(db, 'users', firebaseUser.uid);
-    try {
-      const snap = await getDoc(userRef);
-      const displayName =
-        sanitizeString(firebaseUser.displayName || email.split('@')[0] || 'User', BLUEPRINT_LIMITS.DISPLAY_NAME_MAX_LEN) ||
-        'User';
-      const rawPhoto = sanitizeString(firebaseUser.photoURL || '', BLUEPRINT_LIMITS.PHOTO_URL_MAX_LEN);
-      const photoURL = rawPhoto.startsWith('https://') ? rawPhoto : '';
+    const promise = (async (): Promise<boolean> => {
+      const email = sanitizeString(firebaseUser.email || '', BLUEPRINT_LIMITS.EMAIL_MAX_LEN);
+      if (email.length < 3) {
+        setAuthError('Signed-in account is missing a valid email address required for workspace sync.');
+        return false;
+      }
+      if (!firebaseUser.emailVerified) {
+        setAuthError('Your account email is not verified. Please verify your email before syncing workspace data.');
+        return false;
+      }
 
-      if (!snap.exists()) {
-        await setDoc(userRef, {
-          uid: firebaseUser.uid,
-          displayName,
-          email,
-          photoURL,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        const existing = snap.data();
-        if (
-          existing.displayName !== displayName ||
-          existing.email !== email ||
-          (existing.photoURL || '') !== photoURL
-        ) {
-          await updateDoc(userRef, {
+      const userPath = `users/${firebaseUser.uid}`;
+      const userRef = doc(db, 'users', firebaseUser.uid);
+      try {
+        const snap = await getDoc(userRef);
+        const displayName =
+          sanitizeString(firebaseUser.displayName || email.split('@')[0] || 'User', BLUEPRINT_LIMITS.DISPLAY_NAME_MAX_LEN) ||
+          'User';
+        const rawPhoto = sanitizeString(firebaseUser.photoURL || '', BLUEPRINT_LIMITS.PHOTO_URL_MAX_LEN);
+        const photoURL = rawPhoto.startsWith('https://') ? rawPhoto : '';
+
+        if (!snap.exists()) {
+          await setDoc(userRef, {
+            uid: firebaseUser.uid,
             displayName,
             email,
             photoURL,
+            createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+        } else {
+          const existing = snap.data();
+          if (
+            existing.displayName !== displayName ||
+            existing.email !== email ||
+            (existing.photoURL || '') !== photoURL
+          ) {
+            await updateDoc(userRef, {
+              displayName,
+              email,
+              photoURL,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+        setAuthError(null);
+        return true;
+      } catch (error) {
+        if (isTransientOfflineError(error)) {
+          setSyncState('offline');
+          setDeviceSyncError('Waiting for network connection to verify workspace profile.');
+          return false;
+        }
+        try {
+          handleFirestoreError(error, OperationType.WRITE, userPath);
+        } catch (wrapped) {
+          setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+        return false;
+      } finally {
+        if (profileSetupInFlightRef.current?.uid === firebaseUser.uid) {
+          profileSetupInFlightRef.current = null;
         }
       }
-      setAuthError(null);
-      return true;
-    } catch (error) {
-      if (isTransientOfflineError(error)) {
-        setSyncState('offline');
-        setDeviceSyncError('Waiting for network connection to verify workspace profile.');
-        return false;
-      }
-      try {
-        handleFirestoreError(error, OperationType.WRITE, userPath);
-      } catch (wrapped) {
-        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
-      return false;
-    }
+    })();
+
+    profileSetupInFlightRef.current = { uid: firebaseUser.uid, promise };
+    return promise;
+  }, []);
+
+  // Serialize device writes to avoid concurrent getDoc -> setDoc races and heal legacy docs cleanly
+  const enqueueDeviceMutation = useCallback((task: () => Promise<void>): Promise<void> => {
+    const next = deviceSyncQueueRef.current.then(task, task);
+    deviceSyncQueueRef.current = next.catch(() => {});
+    return next;
   }, []);
 
   // Register and heartbeat this device session
-  const syncCurrentDevice = useCallback(async (firebaseUser: User, isOnline: boolean): Promise<void> => {
-    const info = getClientDeviceInfo();
-    currentDeviceIdRef.current = info.deviceId;
-    const devicePath = `users/${firebaseUser.uid}/devices/${info.deviceId}`;
-    const deviceRef = doc(db, 'users', firebaseUser.uid, 'devices', info.deviceId);
-    const fullPayload = {
-      id: info.deviceId,
-      ownerId: firebaseUser.uid,
-      deviceName: info.deviceName,
-      platform: info.platform,
-      browser: info.browser,
-      cpuCores: info.cpuCores,
-      memoryGB: info.memoryGB,
-      isOnline,
-      createdAt: serverTimestamp(),
-      lastActiveAt: serverTimestamp(),
-    };
-    const updatePayload = {
-      deviceName: info.deviceName,
-      platform: info.platform,
-      browser: info.browser,
-      cpuCores: info.cpuCores,
-      memoryGB: info.memoryGB,
-      isOnline,
-      lastActiveAt: serverTimestamp(),
-    };
+  const syncCurrentDevice = useCallback(
+    (firebaseUser: User, isOnline: boolean): Promise<void> => {
+      return enqueueDeviceMutation(async () => {
+        if (auth.currentUser?.uid !== firebaseUser.uid) return;
 
-    try {
-      const snap = await getDoc(deviceRef);
-      const existingData = snap.exists() ? snap.data() : null;
-      const canUpdateExisting =
-        Boolean(existingData) &&
-        Boolean(existingData?.createdAt) &&
-        existingData?.id === info.deviceId &&
-        existingData?.ownerId === firebaseUser.uid;
+        const info = getClientDeviceInfo();
+        currentDeviceIdRef.current = info.deviceId;
+        setCurrentDeviceId((prev) => (prev === info.deviceId ? prev : info.deviceId));
 
-      if (!canUpdateExisting) {
-        await setDoc(deviceRef, fullPayload);
-      } else {
+        const devicePath = `users/${firebaseUser.uid}/devices/${info.deviceId}`;
+        const deviceRef = doc(db, 'users', firebaseUser.uid, 'devices', info.deviceId);
+        const fullPayload = {
+          id: info.deviceId,
+          ownerId: firebaseUser.uid,
+          deviceName: info.deviceName,
+          platform: info.platform,
+          browser: info.browser,
+          cpuCores: info.cpuCores,
+          memoryGB: info.memoryGB,
+          isOnline,
+          createdAt: serverTimestamp(),
+          lastActiveAt: serverTimestamp(),
+        };
+        const updatePayload = {
+          deviceName: info.deviceName,
+          platform: info.platform,
+          browser: info.browser,
+          cpuCores: info.cpuCores,
+          memoryGB: info.memoryGB,
+          isOnline,
+          lastActiveAt: serverTimestamp(),
+        };
+
         try {
-          await updateDoc(deviceRef, updatePayload);
-        } catch (updateErr) {
-          const code = String((updateErr as { code?: unknown })?.code || '');
-          if (code === 'not-found') {
+          const snap = await getDoc(deviceRef);
+          const existingData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+          const canUpdateExisting = isSchemaCompatibleDeviceDoc(existingData, info.deviceId, firebaseUser.uid);
+
+          if (!snap.exists()) {
+            await setDoc(deviceRef, fullPayload);
+          } else if (!canUpdateExisting) {
+            await deleteDoc(deviceRef);
             await setDoc(deviceRef, fullPayload);
           } else {
-            throw updateErr;
+            try {
+              await updateDoc(deviceRef, updatePayload);
+            } catch (updateErr) {
+              const code = String((updateErr as { code?: unknown })?.code || '');
+              if (code === 'not-found') {
+                await setDoc(deviceRef, fullPayload);
+              } else {
+                throw updateErr;
+              }
+            }
+          }
+          setDeviceSyncError(null);
+        } catch (error) {
+          if (isTransientOfflineError(error)) {
+            setSyncState('offline');
+            setDeviceSyncError('Waiting for network connection to register this device.');
+            return;
+          }
+          const msg = error instanceof Error ? error.message : String(error);
+          setDeviceSyncError(msg);
+          try {
+            handleFirestoreError(error, OperationType.WRITE, devicePath);
+          } catch (wrapped) {
+            setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
           }
         }
-      }
-      setDeviceSyncError(null);
-    } catch (error) {
-      if (isTransientOfflineError(error)) {
-        setSyncState('offline');
-        setDeviceSyncError('Waiting for network connection to register this device.');
-        return;
-      }
-      const msg = error instanceof Error ? error.message : String(error);
-      setDeviceSyncError(msg);
-      try {
-        handleFirestoreError(error, OperationType.WRITE, devicePath);
-      } catch (wrapped) {
-        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
-    }
-  }, []);
+      });
+    },
+    [enqueueDeviceMutation],
+  );
 
   // Auth listener
   useEffect(() => {
@@ -292,6 +378,7 @@ export function useRealtimeWorkspace() {
       setProfileReady(false);
       setDevicesLoaded(false);
       setDeviceSyncError(null);
+      prunedDeviceIdsRef.current.clear();
 
       if (!nextUser) {
         setTasks([]);
@@ -307,7 +394,9 @@ export function useRealtimeWorkspace() {
       const profileOk = await ensureUserProfile(nextUser);
       if (!active || !profileOk || auth.currentUser?.uid !== nextUser.uid) {
         setLoadingTasks(false);
-        if (!profileOk) setSyncState('signed_out');
+        if (!profileOk && !navigator.onLine) {
+          setSyncState('offline');
+        }
         return;
       }
 
@@ -330,51 +419,72 @@ export function useRealtimeWorkspace() {
     };
   }, [ensureUserProfile, syncCurrentDevice]);
 
-  // Network online/offline + periodic device heartbeat (also retries profile setup if initially offline)
+  // Network online/offline + periodic heartbeat + visibility + unload offline marking
   useEffect(() => {
     if (!user) return;
 
-    const retryBootstrapAndSync = async () => {
+    const retryBootstrapAndSync = async (isOnlineOverride?: boolean) => {
+      const targetOnline = typeof isOnlineOverride === 'boolean' ? isOnlineOverride : navigator.onLine;
       if (!profileReady) {
         const ok = await ensureUserProfile(user);
         if (!ok || auth.currentUser?.uid !== user.uid) return;
-        await syncCurrentDevice(user, navigator.onLine);
+        await syncCurrentDevice(user, targetOnline);
         setProfileReady(true);
         return;
       }
-      await syncCurrentDevice(user, navigator.onLine);
+      await syncCurrentDevice(user, targetOnline);
     };
 
     const handleOnline = () => {
       setSyncState('syncing');
-      void retryBootstrapAndSync();
+      void retryBootstrapAndSync(true);
     };
     const handleOffline = () => {
       setSyncState('offline');
     };
     const handleResume = () => {
       if (document.visibilityState === 'visible' && navigator.onLine) {
-        void retryBootstrapAndSync();
+        void retryBootstrapAndSync(true);
+      } else if (document.visibilityState === 'hidden' && navigator.onLine && profileReady) {
+        // Send one throttled heartbeat on backgrounding (e.g., locking mobile screen or switching apps)
+        const now = Date.now();
+        if (now - lastBackgroundHeartbeatRef.current >= 10_000) {
+          lastBackgroundHeartbeatRef.current = now;
+          void syncCurrentDevice(user, true);
+        }
       }
+    };
+    const markOfflineOnUnload = (event?: Event) => {
+      if (event && 'persisted' in event && Boolean((event as PageTransitionEvent).persisted)) return;
+      if (!profileReady || !navigator.onLine) return;
+      const deviceRef = doc(db, 'users', user.uid, 'devices', currentDeviceIdRef.current);
+      void updateDoc(deviceRef, {
+        isOnline: false,
+        lastActiveAt: serverTimestamp(),
+      }).catch(() => {});
     };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     window.addEventListener('pageshow', handleResume);
     window.addEventListener('focus', handleResume);
+    window.addEventListener('pagehide', markOfflineOnUnload);
+    window.addEventListener('beforeunload', markOfflineOnUnload);
     document.addEventListener('visibilitychange', handleResume);
 
     const heartbeat = window.setInterval(() => {
       if (navigator.onLine && document.visibilityState === 'visible') {
-        void retryBootstrapAndSync();
+        void retryBootstrapAndSync(true);
       }
-    }, 30000);
+    }, DEVICE_HEARTBEAT_INTERVAL_MS);
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('pageshow', handleResume);
       window.removeEventListener('focus', handleResume);
+      window.removeEventListener('pagehide', markOfflineOnUnload);
+      window.removeEventListener('beforeunload', markOfflineOnUnload);
       document.removeEventListener('visibilitychange', handleResume);
       window.clearInterval(heartbeat);
     };
@@ -385,7 +495,7 @@ export function useRealtimeWorkspace() {
     if (!authReady || !user || !profileReady) return;
 
     const tasksPath = `users/${user.uid}/tasks`;
-    const tasksQuery = query(collection(db, 'users', user.uid, 'tasks'), where('ownerId', '==', user.uid));
+    const tasksQuery = query(collection(db, 'users', user.uid, 'tasks'), where('ownerId', '==', user.uid), limit(200));
 
     const unsubTasks = onSnapshot(
       tasksQuery,
@@ -437,7 +547,7 @@ export function useRealtimeWorkspace() {
     );
 
     const devicesPath = `users/${user.uid}/devices`;
-    const devicesQuery = query(collection(db, 'users', user.uid, 'devices'), where('ownerId', '==', user.uid));
+    const devicesQuery = query(collection(db, 'users', user.uid, 'devices'), where('ownerId', '==', user.uid), limit(50));
 
     const unsubDevices = onSnapshot(
       devicesQuery,
@@ -486,7 +596,11 @@ export function useRealtimeWorkspace() {
     );
 
     const scansPath = `users/${user.uid}/securityScans`;
-    const scansQuery = query(collection(db, 'users', user.uid, 'securityScans'), where('ownerId', '==', user.uid));
+    const scansQuery = query(
+      collection(db, 'users', user.uid, 'securityScans'),
+      where('ownerId', '==', user.uid),
+      limit(50),
+    );
 
     const unsubScans = onSnapshot(
       scansQuery,
@@ -547,6 +661,32 @@ export function useRealtimeWorkspace() {
     void syncCurrentDevice(user, true);
   }, [authReady, user, profileReady, devicesLoaded, devices, syncCurrentDevice]);
 
+  // Prune long-dead/malformed device docs in background so inactive ghosts do not accumulate
+  useEffect(() => {
+    if (!authReady || !user || !profileReady || !devicesLoaded || !navigator.onLine) return;
+    const now = Date.now();
+    const deadCandidates = devices.filter((dev) => {
+      if (dev.id === currentDeviceIdRef.current) return false;
+      if (prunedDeviceIdsRef.current.has(dev.id)) return false;
+      if (!isDeviceFunctional(dev)) return true;
+      if (!dev.lastActiveAt) {
+        return !dev.isOnline || (dev.createdAt ? now - dev.createdAt.getTime() > 60_000 : false);
+      }
+      const ageMs = now - dev.lastActiveAt.getTime();
+      if (!dev.isOnline && ageMs > 6 * 60 * 60 * 1000) return true;
+      return ageMs > DEVICE_DEAD_PRUNE_WINDOW_MS;
+    });
+
+    if (deadCandidates.length === 0) return;
+    const toPrune = deadCandidates.slice(0, 5);
+    for (const dev of toPrune) {
+      prunedDeviceIdsRef.current.add(dev.id);
+      void deleteDoc(doc(db, 'users', user.uid, 'devices', dev.id)).catch(() => {
+        // Ignore transient cleanup failure
+      });
+    }
+  }, [authReady, user, profileReady, devicesLoaded, devices]);
+
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
     try {
@@ -584,10 +724,14 @@ export function useRealtimeWorkspace() {
         );
         return;
       }
-      const msg = error instanceof Error ? error.message : 'Unable to sign in with Google.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setAuthError(msg);
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthError(
+          'Google sign-in was closed before finishing. Tap Sign in with Google again and choose your account to connect this device.',
+        );
+        return;
       }
+      const msg = error instanceof Error ? error.message : 'Unable to sign in with Google.';
+      setAuthError(msg);
     }
   }, []);
 
@@ -748,44 +892,53 @@ export function useRealtimeWorkspace() {
     async (nextName: string): Promise<void> => {
       const cleanName = setSavedDeviceName(nextName);
       if (!user || !profileReady) return;
-      const info = getClientDeviceInfo();
-      const devicePath = `users/${user.uid}/devices/${info.deviceId}`;
-      const deviceRef = doc(db, 'users', user.uid, 'devices', info.deviceId);
-      try {
-        const snap = await getDoc(deviceRef);
-        if (!snap.exists()) {
-          await setDoc(deviceRef, {
-            id: info.deviceId,
-            ownerId: user.uid,
-            deviceName: cleanName,
-            platform: info.platform,
-            browser: info.browser,
-            cpuCores: info.cpuCores,
-            memoryGB: info.memoryGB,
-            isOnline: navigator.onLine,
-            createdAt: serverTimestamp(),
-            lastActiveAt: serverTimestamp(),
-          });
-        } else {
-          await updateDoc(deviceRef, {
-            deviceName: cleanName,
-            platform: info.platform,
-            browser: info.browser,
-            cpuCores: info.cpuCores,
-            memoryGB: info.memoryGB,
-            isOnline: navigator.onLine,
-            lastActiveAt: serverTimestamp(),
-          });
-        }
-      } catch (error) {
+      await enqueueDeviceMutation(async () => {
+        const info = getClientDeviceInfo();
+        currentDeviceIdRef.current = info.deviceId;
+        setCurrentDeviceId((prev) => (prev === info.deviceId ? prev : info.deviceId));
+        const devicePath = `users/${user.uid}/devices/${info.deviceId}`;
+        const deviceRef = doc(db, 'users', user.uid, 'devices', info.deviceId);
+        const fullPayload = {
+          id: info.deviceId,
+          ownerId: user.uid,
+          deviceName: cleanName,
+          platform: info.platform,
+          browser: info.browser,
+          cpuCores: info.cpuCores,
+          memoryGB: info.memoryGB,
+          isOnline: navigator.onLine,
+          createdAt: serverTimestamp(),
+          lastActiveAt: serverTimestamp(),
+        };
         try {
-          handleFirestoreError(error, OperationType.UPDATE, devicePath);
-        } catch (wrapped) {
-          setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+          const snap = await getDoc(deviceRef);
+          const existingData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+          if (!snap.exists()) {
+            await setDoc(deviceRef, fullPayload);
+          } else if (!isSchemaCompatibleDeviceDoc(existingData, info.deviceId, user.uid)) {
+            await deleteDoc(deviceRef);
+            await setDoc(deviceRef, fullPayload);
+          } else {
+            await updateDoc(deviceRef, {
+              deviceName: cleanName,
+              platform: info.platform,
+              browser: info.browser,
+              cpuCores: info.cpuCores,
+              memoryGB: info.memoryGB,
+              isOnline: navigator.onLine,
+              lastActiveAt: serverTimestamp(),
+            });
+          }
+        } catch (error) {
+          try {
+            handleFirestoreError(error, OperationType.UPDATE, devicePath);
+          } catch (wrapped) {
+            setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+          }
         }
-      }
+      });
     },
-    [user, profileReady],
+    [user, profileReady, enqueueDeviceMutation],
   );
 
   const refreshDeviceHeartbeat = useCallback(async (): Promise<void> => {
@@ -887,7 +1040,7 @@ export function useRealtimeWorkspace() {
     lastSyncedAt,
     authError,
     deviceSyncError,
-    currentDeviceId: currentDeviceIdRef.current,
+    currentDeviceId,
     signInWithGoogle,
     signOutUser,
     createTask,

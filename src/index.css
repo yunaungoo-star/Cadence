@@ -425,13 +425,19 @@
 /* Shell & Ambient Dynamic Canvas */
 .cadence-frame-shell {
   position: relative;
+  overflow-x: clip;
   background-color: var(--cadence-frame-bg);
   background-image:
     radial-gradient(62% 48% at 8% 4%, var(--cadence-glow-a) 0%, transparent 70%),
     radial-gradient(50% 42% at 92% 8%, var(--cadence-glow-b) 0%, transparent 68%),
     radial-gradient(55% 45% at 52% 96%, var(--cadence-glow-c) 0%, transparent 72%);
-  background-attachment: fixed;
   transition: background-color 280ms ease, border-color 280ms ease, color 200ms ease;
+}
+
+@media (min-width: 1024px) {
+  .cadence-frame-shell {
+    background-attachment: fixed;
+  }
 }
 
 .cadence-top-ribbon {

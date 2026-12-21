@@ -7,18 +7,23 @@ import {
   Cpu,
   Download,
   HardDrive,
+  Laptop,
   Network,
   Pause,
   Play,
   Server,
   SlidersHorizontal,
+  Smartphone,
+  Tablet,
   Trash2,
 } from 'lucide-react';
 import { LiveMetricChart } from '@/src/components/LiveMetricChart';
+import { classifyDeviceCategory } from '@/src/lib/device';
 import { formatBytes, formatTimeClock, formatUptime } from '@/src/lib/formatters';
 import { useLanguage, type TranslationSet } from '@/src/lib/i18n';
 import type {
   ClientDeviceInfo,
+  DeviceSession,
   SystemHistoryPoint,
   SystemSnapshot,
   ThresholdEvent,
@@ -36,6 +41,9 @@ interface SystemTelemetryViewProps {
   thresholdEvents: ThresholdEvent[];
   onClearThresholdEvents: () => void;
   clientDevice: ClientDeviceInfo;
+  devices?: DeviceSession[];
+  userSignedIn?: boolean;
+  onOpenDevices?: () => void;
 }
 
 type TimeWindowSeconds = 30 | 60 | 180 | 300;
@@ -74,11 +82,37 @@ export const SystemTelemetryView: React.FC<SystemTelemetryViewProps> = ({
   thresholdEvents,
   onClearThresholdEvents,
   clientDevice,
+  devices = [],
+  userSignedIn = false,
+  onOpenDevices,
 }) => {
   const { t } = useLanguage();
   const [windowSeconds, setWindowSeconds] = useState<TimeWindowSeconds>(60);
   const [runtimeMode, setRuntimeMode] = useState<RuntimeChartMode>('eventLoop');
   const [coreSort, setCoreSort] = useState<CoreSortMode>('index');
+
+  const fleetBreakdown = useMemo(() => {
+    const counts = { mobile: 0, tablet: 0, desktop: 0 };
+    for (const dev of devices) {
+      const cat = classifyDeviceCategory(dev.platform, dev.browser, dev.deviceName, dev.deviceType);
+      counts[cat] += 1;
+    }
+    return counts;
+  }, [devices]);
+
+  const localCategoryLabel =
+    clientDevice.deviceCategory === 'mobile'
+      ? t.devices.categoryMobile
+      : clientDevice.deviceCategory === 'tablet'
+        ? t.devices.categoryTablet
+        : t.devices.categoryPc;
+
+  const LocalCategoryIcon =
+    clientDevice.deviceCategory === 'mobile'
+      ? Smartphone
+      : clientDevice.deviceCategory === 'tablet'
+        ? Tablet
+        : Laptop;
 
   const cpuPct = snapshot?.cpu.usagePercent ?? 0;
   const memPct = snapshot?.memory.usedPercent ?? 0;
@@ -942,13 +976,25 @@ export const SystemTelemetryView: React.FC<SystemTelemetryViewProps> = ({
         </section>
 
         <section className="cadence-card rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center gap-2.5">
-            <span className="w-7 h-7 rounded-lg bg-emerald-500/12 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-              <Server className="w-3.5 h-3.5" />
-            </span>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 font-display">
-              {t.system.hostEnvTitle}
-            </h2>
+          <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-7 h-7 rounded-lg bg-emerald-500/12 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <Server className="w-3.5 h-3.5" />
+              </span>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 font-display truncate">
+                {t.system.hostEnvTitle}
+              </h2>
+            </div>
+            {onOpenDevices && (
+              <button
+                type="button"
+                onClick={onOpenDevices}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-cyan-700 dark:text-cyan-300 bg-cyan-500/10 hover:bg-cyan-500/18 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <LocalCategoryIcon className="w-3.5 h-3.5" />
+                <span>{t.nav.devices}</span>
+              </button>
+            )}
           </div>
           <div className="divide-y divide-slate-100/90 dark:divide-slate-800/80 text-sm">
             <div className="px-5 py-3 flex items-center justify-between gap-4">
@@ -965,8 +1011,15 @@ export const SystemTelemetryView: React.FC<SystemTelemetryViewProps> = ({
             </div>
             <div className="px-5 py-3 flex items-center justify-between gap-4">
               <span className="text-slate-600 dark:text-slate-400">This Client Device</span>
-              <span className="text-slate-900 dark:text-slate-100 truncate">
-                {clientDevice.deviceName} · {clientDevice.browser} on {clientDevice.platform}
+              <span className="text-slate-900 dark:text-slate-100 truncate text-right">
+                {clientDevice.deviceName} · {localCategoryLabel} ({clientDevice.browser} / {clientDevice.platform})
+              </span>
+            </div>
+            <div className="px-5 py-3 flex items-center justify-between gap-4">
+              <span className="text-slate-600 dark:text-slate-400">Client Display &amp; Touch</span>
+              <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100 truncate text-right">
+                {clientDevice.screenResolution} ({clientDevice.viewport} @{clientDevice.pixelRatio}x) ·{' '}
+                {clientDevice.touchPoints > 0 ? `${clientDevice.touchPoints} touch` : 'Desktop'}
               </span>
             </div>
             <div className="px-5 py-3 flex items-center justify-between gap-4">
@@ -977,6 +1030,17 @@ export const SystemTelemetryView: React.FC<SystemTelemetryViewProps> = ({
               </span>
             </div>
             <div className="px-5 py-3 flex items-center justify-between gap-4">
+              <span className="text-slate-600 dark:text-slate-400">Client Link &amp; Timezone</span>
+              <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100 truncate text-right">
+                {clientDevice.connectionType
+                  ? `${clientDevice.connectionType}${clientDevice.downlinkMbps !== null ? ` · ${clientDevice.downlinkMbps} Mbps` : ''}${clientDevice.rttMs !== null ? ` · ${clientDevice.rttMs}ms` : ''}`
+                  : clientDevice.online
+                    ? 'Online'
+                    : 'Offline'}{' '}
+                · {clientDevice.timezone}
+              </span>
+            </div>
+            <div className="px-5 py-3 flex items-center justify-between gap-4">
               <span className="text-slate-600 dark:text-slate-400">Browser JS Heap</span>
               <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
                 {clientDevice.jsHeapUsedBytes !== null && clientDevice.jsHeapLimitBytes !== null
@@ -984,6 +1048,14 @@ export const SystemTelemetryView: React.FC<SystemTelemetryViewProps> = ({
                   : 'Not exposed by browser'}
               </span>
             </div>
+            {userSignedIn && (
+              <div className="px-5 py-3 flex items-center justify-between gap-4">
+                <span className="text-slate-600 dark:text-slate-400">Active Synced Fleet</span>
+                <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100 text-right">
+                  {devices.length} {t.devices.registeredSuffix} ({fleetBreakdown.mobile} {t.devices.categoryMobile} · {fleetBreakdown.tablet} {t.devices.categoryTablet} · {fleetBreakdown.desktop} {t.devices.categoryPc})
+                </span>
+              </div>
+            )}
           </div>
         </section>
       </div>

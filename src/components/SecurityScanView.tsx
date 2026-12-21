@@ -41,6 +41,7 @@ interface SecurityScanViewProps {
   clientDevice: ClientDeviceInfo;
   devices: DeviceSession[];
   currentDeviceId: string;
+  serverTimeOffsetMs?: number;
   snapshot: SystemSnapshot | null;
   thresholds: TelemetryThresholds;
   securityScans: SecurityScanReport[];
@@ -107,6 +108,7 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
   clientDevice,
   devices,
   currentDeviceId,
+  serverTimeOffsetMs = 0,
   snapshot,
   thresholds,
   securityScans,
@@ -140,9 +142,9 @@ export const SecurityScanView: React.FC<SecurityScanViewProps> = ({
   const activeDevices = useMemo(
     () =>
       userSignedIn
-        ? devices.filter((d) => isDeviceActiveAndFunctional(d, currentDeviceId, clientDevice.online, nowMs))
+        ? devices.filter((d) => isDeviceActiveAndFunctional(d, currentDeviceId, clientDevice.online, nowMs, serverTimeOffsetMs))
         : [],
-    [userSignedIn, devices, currentDeviceId, clientDevice.online, nowMs]
+    [userSignedIn, devices, currentDeviceId, clientDevice.online, nowMs, serverTimeOffsetMs]
   );
 
   const staleDevices = useMemo(

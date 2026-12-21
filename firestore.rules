@@ -79,7 +79,7 @@ service cloud.firestore {
           'cpuCores', 'memoryGB', 'isOnline', 'createdAt', 'lastActiveAt'
         ])
         && data.keys().hasOnly([
-          'id', 'ownerId', 'deviceName', 'platform', 'browser',
+          'id', 'ownerId', 'deviceName', 'platform', 'browser', 'deviceType',
           'cpuCores', 'memoryGB', 'isOnline', 'createdAt', 'lastActiveAt'
         ])
         && data.id is string && isValidId(data.id) && data.id == deviceId
@@ -87,6 +87,7 @@ service cloud.firestore {
         && data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80
         && data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 64
         && data.browser is string && data.browser.size() >= 1 && data.browser.size() <= 64
+        && (!('deviceType' in data) || (data.deviceType is string && data.deviceType in ['mobile', 'tablet', 'desktop']))
         && data.cpuCores is number && data.cpuCores >= 0 && data.cpuCores <= 1024
         && data.memoryGB is number && data.memoryGB >= 0 && data.memoryGB <= 4096
         && data.isOnline is bool
@@ -202,7 +203,7 @@ service cloud.firestore {
             // Action: Heartbeat / Presence Update
             incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'lastActiveAt', 'cpuCores', 'memoryGB']) ||
             // Action: Rename or Re-register Device Metadata
-            incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'platform', 'browser', 'cpuCores', 'memoryGB', 'isOnline', 'lastActiveAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'platform', 'browser', 'deviceType', 'cpuCores', 'memoryGB', 'isOnline', 'lastActiveAt'])
           )
           && parentUserExists(userId);
         allow delete: if isVerified()

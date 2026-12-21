@@ -90,7 +90,7 @@ function toDateOrNull(value: unknown): Date | null {
 }
 
 const REDIRECT_PENDING_KEY = 'cadence_auth_redirect_pending';
-const DEVICE_ALLOWED_KEYS = new Set([
+const DEVICE_REQUIRED_KEYS = [
   'id',
   'ownerId',
   'deviceName',
@@ -101,7 +101,8 @@ const DEVICE_ALLOWED_KEYS = new Set([
   'isOnline',
   'createdAt',
   'lastActiveAt',
-]);
+] as const;
+const DEVICE_ALLOWED_KEYS = new Set<string>([...DEVICE_REQUIRED_KEYS, 'deviceType']);
 
 function isSchemaCompatibleDeviceDoc(
   data: Record<string, unknown> | null | undefined,
@@ -110,9 +111,22 @@ function isSchemaCompatibleDeviceDoc(
 ): boolean {
   if (!data) return false;
   const keys = Object.keys(data);
-  if (keys.length !== DEVICE_ALLOWED_KEYS.size) return false;
+  if (keys.length < DEVICE_REQUIRED_KEYS.length || keys.length > DEVICE_ALLOWED_KEYS.size) {
+    return false;
+  }
   for (const key of keys) {
     if (!DEVICE_ALLOWED_KEYS.has(key)) return false;
+  }
+  for (const reqKey of DEVICE_REQUIRED_KEYS) {
+    if (!(reqKey in data)) return false;
+  }
+  if (
+    'deviceType' in data &&
+    data.deviceType !== 'mobile' &&
+    data.deviceType !== 'tablet' &&
+    data.deviceType !== 'desktop'
+  ) {
+    return false;
   }
   return (
     data.id === expectedId &&
@@ -167,9 +181,13 @@ export function useRealtimeWorkspace() {
   const [deviceSyncError, setDeviceSyncError] = useState<string | null>(null);
   const [fatalError, setFatalError] = useState<Error | null>(null);
   const [currentDeviceId, setCurrentDeviceId] = useState<string>(() => getClientDeviceInfo().deviceId);
+  const [serverTimeOffsetMs, setServerTimeOffsetMs] = useState<number>(0);
 
   const currentDeviceIdRef = useRef<string>(currentDeviceId);
   const lastAutoSyncAttemptRef = useRef<number>(0);
+  const lastSyncWriteAtRef = useRef<number>(0);
+  const serverTimeOffsetMsRef = useRef<number>(0);
+  const signingOutRef = useRef<boolean>(false);
   const profileSetupInFlightRef = useRef<{ uid: string; promise: Promise<boolean> } | null>(null);
   const deviceSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const prunedDeviceIdsRef = useRef<Set<string>>(new Set());
@@ -280,6 +298,7 @@ export function useRealtimeWorkspace() {
           deviceName: info.deviceName,
           platform: info.platform,
           browser: info.browser,
+          deviceType: info.deviceCategory,
           cpuCores: info.cpuCores,
           memoryGB: info.memoryGB,
           isOnline,
@@ -290,6 +309,7 @@ export function useRealtimeWorkspace() {
           deviceName: info.deviceName,
           platform: info.platform,
           browser: info.browser,
+          deviceType: info.deviceCategory,
           cpuCores: info.cpuCores,
           memoryGB: info.memoryGB,
           isOnline,
@@ -317,6 +337,9 @@ export function useRealtimeWorkspace() {
                 throw updateErr;
               }
             }
+          }
+          if (isOnline) {
+            lastSyncWriteAtRef.current = Date.now();
           }
           setDeviceSyncError(null);
         } catch (error) {
@@ -381,6 +404,7 @@ export function useRealtimeWorkspace() {
       prunedDeviceIdsRef.current.clear();
 
       if (!nextUser) {
+        signingOutRef.current = false;
         setTasks([]);
         setDevices([]);
         setSecurityScans([]);
@@ -388,6 +412,8 @@ export function useRealtimeWorkspace() {
         setSyncState('signed_out');
         return;
       }
+
+      signingOutRef.current = false;
 
       setLoadingTasks(true);
       setSyncState(navigator.onLine ? 'syncing' : 'offline');
@@ -455,7 +481,9 @@ export function useRealtimeWorkspace() {
       }
     };
     const markOfflineOnUnload = (event?: Event) => {
+      if (signingOutRef.current) return;
       if (event && 'persisted' in event && Boolean((event as PageTransitionEvent).persisted)) return;
+      if (event?.type === 'pagehide' && document.visibilityState === 'visible') return;
       if (!profileReady || !navigator.onLine) return;
       const deviceRef = doc(db, 'users', user.uid, 'devices', currentDeviceIdRef.current);
       void updateDoc(deviceRef, {
@@ -547,10 +575,11 @@ export function useRealtimeWorkspace() {
     );
 
     const devicesPath = `users/${user.uid}/devices`;
-    const devicesQuery = query(collection(db, 'users', user.uid, 'devices'), where('ownerId', '==', user.uid), limit(50));
+    const devicesQuery = query(collection(db, 'users', user.uid, 'devices'), where('ownerId', '==', user.uid), limit(100));
 
     const unsubDevices = onSnapshot(
       devicesQuery,
+      { includeMetadataChanges: true },
       (snapshot) => {
         const nextDevices: DeviceSession[] = snapshot.docs.map((d) => {
           const data = d.data() as Record<string, unknown>;
@@ -566,6 +595,7 @@ export function useRealtimeWorkspace() {
             deviceName: normalized.deviceName,
             platform: normalized.platform,
             browser: normalized.browser,
+            deviceType: normalized.deviceType,
             cpuCores: Number.isFinite(rawCores) && rawCores >= 0 ? rawCores : 0,
             memoryGB: Number.isFinite(rawMem) && rawMem >= 0 ? rawMem : 0,
             isOnline: onlineFlag,
@@ -582,6 +612,20 @@ export function useRealtimeWorkspace() {
           const tb = b.lastActiveAt ? b.lastActiveAt.getTime() : 0;
           return tb - ta;
         });
+
+        if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && lastSyncWriteAtRef.current > 0) {
+          const writeMs = lastSyncWriteAtRef.current;
+          const selfDoc = nextDevices.find((d) => d.id === currentDeviceIdRef.current);
+          const receiveMs = Date.now();
+          if (selfDoc?.lastActiveAt && receiveMs - writeMs <= 15_000) {
+            lastSyncWriteAtRef.current = 0;
+            const measuredOffset = Math.round(writeMs - selfDoc.lastActiveAt.getTime());
+            if (Math.abs(measuredOffset - serverTimeOffsetMsRef.current) > 2000) {
+              serverTimeOffsetMsRef.current = measuredOffset;
+              setServerTimeOffsetMs(measuredOffset);
+            }
+          }
+        }
 
         setDevices(nextDevices);
         setDevicesLoaded(true);
@@ -649,11 +693,12 @@ export function useRealtimeWorkspace() {
     };
   }, [authReady, user, profileReady]);
 
-  // Self-heal device registration if current browser session is missing from Firestore list
+  // Self-heal device registration if current browser session is missing or flipped offline on reload
   useEffect(() => {
-    if (!authReady || !user || !profileReady || !devicesLoaded || !navigator.onLine) return;
-    const isPresent = devices.some((d) => d.id === currentDeviceIdRef.current);
-    if (isPresent) return;
+    if (!authReady || !user || !profileReady || !devicesLoaded || !navigator.onLine || signingOutRef.current) return;
+    const current = devices.find((d) => d.id === currentDeviceIdRef.current);
+    const needsOnlineRepair = Boolean(current && !current.isOnline && document.visibilityState === 'visible');
+    if (current && !needsOnlineRepair) return;
 
     const now = Date.now();
     if (now - lastAutoSyncAttemptRef.current < 4000) return;
@@ -664,7 +709,7 @@ export function useRealtimeWorkspace() {
   // Prune long-dead/malformed device docs in background so inactive ghosts do not accumulate
   useEffect(() => {
     if (!authReady || !user || !profileReady || !devicesLoaded || !navigator.onLine) return;
-    const now = Date.now();
+    const now = Date.now() - serverTimeOffsetMsRef.current;
     const deadCandidates = devices.filter((dev) => {
       if (dev.id === currentDeviceIdRef.current) return false;
       if (prunedDeviceIdsRef.current.has(dev.id)) return false;
@@ -678,7 +723,7 @@ export function useRealtimeWorkspace() {
     });
 
     if (deadCandidates.length === 0) return;
-    const toPrune = deadCandidates.slice(0, 5);
+    const toPrune = deadCandidates.slice(0, 20);
     for (const dev of toPrune) {
       prunedDeviceIdsRef.current.add(dev.id);
       void deleteDoc(doc(db, 'users', user.uid, 'devices', dev.id)).catch(() => {
@@ -737,6 +782,7 @@ export function useRealtimeWorkspace() {
 
   const signOutUser = useCallback(async () => {
     setAuthError(null);
+    signingOutRef.current = true;
     if (user && profileReady) {
       const deviceId = currentDeviceIdRef.current;
       const deviceRef = doc(db, 'users', user.uid, 'devices', deviceId);
@@ -904,6 +950,7 @@ export function useRealtimeWorkspace() {
           deviceName: cleanName,
           platform: info.platform,
           browser: info.browser,
+          deviceType: info.deviceCategory,
           cpuCores: info.cpuCores,
           memoryGB: info.memoryGB,
           isOnline: navigator.onLine,
@@ -923,11 +970,15 @@ export function useRealtimeWorkspace() {
               deviceName: cleanName,
               platform: info.platform,
               browser: info.browser,
+              deviceType: info.deviceCategory,
               cpuCores: info.cpuCores,
               memoryGB: info.memoryGB,
               isOnline: navigator.onLine,
               lastActiveAt: serverTimestamp(),
             });
+          }
+          if (navigator.onLine) {
+            lastSyncWriteAtRef.current = Date.now();
           }
         } catch (error) {
           try {
@@ -1041,6 +1092,7 @@ export function useRealtimeWorkspace() {
     authError,
     deviceSyncError,
     currentDeviceId,
+    serverTimeOffsetMs,
     signInWithGoogle,
     signOutUser,
     createTask,

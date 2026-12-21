@@ -34,12 +34,15 @@ export interface UserProfile {
   updatedAt: Date | null;
 }
 
+export type DeviceCategory = 'mobile' | 'tablet' | 'desktop';
+
 export interface DeviceSession {
   id: string;
   ownerId: string;
   deviceName: string;
   platform: string;
   browser: string;
+  deviceType?: DeviceCategory;
   cpuCores: number;
   memoryGB: number;
   isOnline: boolean;
@@ -186,6 +189,7 @@ export interface SystemHistoryPoint {
 export interface ClientDeviceInfo {
   deviceId: string;
   deviceName: string;
+  deviceCategory: DeviceCategory;
   platform: string;
   browser: string;
   cpuCores: number;
@@ -194,7 +198,9 @@ export interface ClientDeviceInfo {
   jsHeapUsedBytes: number | null;
   jsHeapLimitBytes: number | null;
   viewport: string;
+  screenResolution: string;
   pixelRatio: number;
+  touchPoints: number;
   timezone: string;
   connectionType: string | null;
   downlinkMbps: number | null;

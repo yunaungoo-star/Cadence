@@ -1,8 +1,9 @@
-import type { ClientDeviceInfo, DeviceSession } from '@/src/types/app';
+import type { ClientDeviceInfo, DeviceCategory, DeviceSession } from '@/src/types/app';
 import { BLUEPRINT_LIMITS, sanitizeDeviceName, sanitizeString } from '@/src/lib/validation';
 
 export const DEVICE_HEARTBEAT_INTERVAL_MS = 25_000;
-export const DEVICE_ACTIVE_WINDOW_MS = 180_000;
+export const DEVICE_LIVE_WINDOW_MS = 90_000;
+export const DEVICE_ACTIVE_WINDOW_MS = 30 * 60 * 1000;
 export const DEVICE_DEAD_PRUNE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const DEVICE_ID_KEY = 'cadence_device_id';
@@ -57,6 +58,27 @@ function extractMajorVersion(ua: string, regex: RegExp): string {
   return match?.[1] ? ` ${match[1]}` : '';
 }
 
+const TABLET_MODEL_OR_HINT_RE =
+  /\b(?:iPadOS|iPad|Tablet|PlayBook|Silk|Kindle|SM-[TXP]\d+[A-Za-z0-9]*|Galaxy\s+Tab|Pixel\s+Tablet|Xiaomi\s+Pad|Redmi\s+Pad|Mi\s+Pad|MatePad|Lenovo\s+Tab|Tab\s+[A-Z]\d+)\b/i;
+
+function isIpadEnvironment(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const nav = navigator as Navigator & { userAgentData?: NavigatorUADataLike };
+  const ua = navigator.userAgent || '';
+  const uaPlatform = nav.userAgentData?.platform || '';
+  const legacyPlatform = navigator.platform || '';
+
+  if (/iPad/i.test(ua) || /iPad/i.test(uaPlatform)) return true;
+  if (
+    /Macintosh|MacIntel/i.test(`${ua} ${uaPlatform} ${legacyPlatform}`) &&
+    typeof navigator.maxTouchPoints === 'number' &&
+    navigator.maxTouchPoints > 1
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function isAndroidEnvironment(): boolean {
   if (typeof navigator === 'undefined') return false;
   const nav = navigator as Navigator & { userAgentData?: NavigatorUADataLike };
@@ -65,13 +87,16 @@ function isAndroidEnvironment(): boolean {
   const legacyPlatform = navigator.platform || '';
 
   if (/Android/i.test(ua) || /Android/i.test(uaPlatform)) return true;
-  if (cachedHighEntropyPlatformVer || (cachedHighEntropyModel && !/Windows|Mac|iPhone|iPad|CrOS/i.test(uaPlatform + ua))) {
+  if (
+    cachedHighEntropyPlatformVer ||
+    (cachedHighEntropyModel && !/Windows|Mac|iPhone|iPad|CrOS/i.test(uaPlatform + ua))
+  ) {
     return true;
   }
   if (nav.userAgentData?.mobile === true && !/iPhone|iPad|iPod|iOS|Windows/i.test(uaPlatform + ua)) {
     return true;
   }
-  if (/Linux\s+(?:arm|aarch64)/i.test(legacyPlatform) && navigator.maxTouchPoints > 0) {
+  if (/Linux\s+(?:arm|aarch64)/i.test(legacyPlatform) && navigator.maxTouchPoints > 0 && !isIpadEnvironment()) {
     return true;
   }
   return false;
@@ -92,12 +117,10 @@ export function detectAndroidModelFromUA(): string | null {
   const ua = navigator.userAgent || '';
   if (!/Android/i.test(ua)) return null;
 
-  // Match classic Android UA segment: (Linux; Android 13; SM-S918B Build/...) or (Linux; U; Android 14; Pixel 8)
   const match = ua.match(/Android\s+[\d.]+;\s*(?:[a-z]{2}(?:-[A-Z]{2})?;\s*)?([^;)]+)/i);
   if (!match?.[1]) return null;
 
   const candidate = match[1].replace(/\s+Build\/.*$/i, '').replace(/\s+wv$/i, '').trim();
-  // Chrome User-Agent Reduction replaces real model with literal "K"
   if (
     !candidate ||
     candidate === 'K' ||
@@ -114,13 +137,11 @@ export function detectPlatform(): string {
   const ua = navigator.userAgent || '';
   const uaPlatform = nav.userAgentData?.platform || '';
 
-  // Prioritize Android check before trusting userAgentData.platform (which can report "Linux" in Desktop site / WebView)
   if (isAndroidEnvironment()) {
     const heVer = formatAndroidVersion(cachedHighEntropyPlatformVer);
     if (heVer) {
       return `Android ${heVer}`;
     }
-    // Only read OS version from UA when NOT using Chrome's reduced "Android 10; K" frozen string
     if (!/Android\s+10;\s*K\b/i.test(ua)) {
       const uaVerMatch = ua.match(/Android\s+(\d{1,2})(?:\.\d+)?/i);
       const uaVer = formatAndroidVersion(uaVerMatch?.[1]);
@@ -129,7 +150,9 @@ export function detectPlatform(): string {
     return 'Android';
   }
 
-  if (/iPhone|iPad|iPod/i.test(ua) || /iPhone|iPad|iPod|iOS/i.test(uaPlatform)) return 'iOS';
+  if (isIpadEnvironment()) return 'iPadOS';
+  if (/iPhone|iPod/i.test(ua) || /iPhone|iPod|iOS/i.test(uaPlatform)) return 'iOS';
+  if (/\bCrOS\b|Chrome\s*OS/i.test(`${ua} ${uaPlatform}`)) return 'ChromeOS';
   if (/Mac OS X|Macintosh|macOS|MacIntel/i.test(uaPlatform || ua)) return 'macOS';
   if (/Windows|Win32|Win64/i.test(uaPlatform || ua)) return 'Windows';
 
@@ -140,6 +163,48 @@ export function detectPlatform(): string {
 
   if (/Linux/i.test(ua)) return 'Linux';
   return 'Unknown OS';
+}
+
+export function detectDeviceCategory(): DeviceCategory {
+  if (typeof navigator === 'undefined') return 'desktop';
+  const nav = navigator as Navigator & { userAgentData?: NavigatorUADataLike };
+  const ua = navigator.userAgent || '';
+  const model = cachedHighEntropyModel || detectAndroidModelFromUA() || '';
+
+  if (isIpadEnvironment()) return 'tablet';
+  if (TABLET_MODEL_OR_HINT_RE.test(`${ua} ${model}`)) return 'tablet';
+  if (/Android/i.test(ua) && !/\bMobile\b/i.test(ua)) return 'tablet';
+
+  if (
+    isAndroidEnvironment() ||
+    /iPhone|iPod|Windows Phone|\bMobile\b/i.test(ua) ||
+    nav.userAgentData?.mobile === true
+  ) {
+    return 'mobile';
+  }
+  return 'desktop';
+}
+
+export function classifyDeviceCategory(
+  platform: string,
+  browser = '',
+  deviceName = '',
+  explicitDeviceType?: DeviceCategory | string | null,
+): DeviceCategory {
+  if (explicitDeviceType === 'mobile' || explicitDeviceType === 'tablet' || explicitDeviceType === 'desktop') {
+    return explicitDeviceType;
+  }
+  const combined = `${platform} ${browser} ${deviceName}`;
+  if (TABLET_MODEL_OR_HINT_RE.test(combined)) {
+    return 'tablet';
+  }
+  if (
+    isAndroidDeviceMeta(platform, browser, deviceName) ||
+    /\b(?:iOS|iPhone|iPod|Mobile|Phone|Watch|Android)\b/i.test(combined)
+  ) {
+    return 'mobile';
+  }
+  return 'desktop';
 }
 
 export function detectBrowser(): string {
@@ -291,8 +356,9 @@ export function getSavedDeviceName(): string {
     const saved = localStorage.getItem(DEVICE_NAME_KEY);
     if (saved && saved.trim().length > 0) {
       const cleanSaved = sanitizeDeviceName(saved);
-      // Automatically repair previously misdetected auto-names on Android (e.g., "Chrome on Linux") unless user renamed it
-      if (!isCustom && isAndroidEnvironment() && /(?:on\s+Linux|Unknown)/i.test(cleanSaved) && cleanSaved !== fallback) {
+      const staleAndroid = isAndroidEnvironment() && /(?:on\s+Linux|Unknown)/i.test(cleanSaved);
+      const staleIpad = isIpadEnvironment() && /(?:on\s+macOS|Unknown)/i.test(cleanSaved);
+      if (!isCustom && (staleAndroid || staleIpad) && cleanSaved !== fallback) {
         localStorage.setItem(DEVICE_NAME_KEY, fallback);
         return fallback;
       }
@@ -337,7 +403,10 @@ export function getClientDeviceInfo(): ClientDeviceInfo {
 
   const width = typeof window !== 'undefined' && Number.isFinite(window.innerWidth) ? Math.max(0, Math.round(window.innerWidth)) : 0;
   const height = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? Math.max(0, Math.round(window.innerHeight)) : 0;
+  const screenW = typeof window !== 'undefined' && window.screen && Number.isFinite(window.screen.width) ? Math.max(0, Math.round(window.screen.width)) : 0;
+  const screenH = typeof window !== 'undefined' && window.screen && Number.isFinite(window.screen.height) ? Math.max(0, Math.round(window.screen.height)) : 0;
   const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? Math.max(0.5, window.devicePixelRatio) : 1;
+  const touchPoints = typeof navigator !== 'undefined' && Number.isFinite(navigator.maxTouchPoints) ? Math.max(0, navigator.maxTouchPoints) : 0;
 
   const rawCores = typeof navigator.hardwareConcurrency === 'number' && Number.isFinite(navigator.hardwareConcurrency)
     ? Math.round(navigator.hardwareConcurrency)
@@ -349,6 +418,7 @@ export function getClientDeviceInfo(): ClientDeviceInfo {
   return {
     deviceId: getOrCreateDeviceId(),
     deviceName: getSavedDeviceName(),
+    deviceCategory: detectDeviceCategory(),
     platform: sanitizeString(detectPlatform(), BLUEPRINT_LIMITS.DEVICE_PLATFORM_MAX_LEN) || 'Unknown OS',
     browser: sanitizeString(detectBrowser(), BLUEPRINT_LIMITS.DEVICE_BROWSER_MAX_LEN) || 'Web Browser',
     cpuCores: Math.min(1024, Math.max(0, rawCores)),
@@ -357,7 +427,9 @@ export function getClientDeviceInfo(): ClientDeviceInfo {
     jsHeapUsedBytes: perf.memory ? perf.memory.usedJSHeapSize : null,
     jsHeapLimitBytes: perf.memory ? perf.memory.jsHeapSizeLimit : null,
     viewport: width > 0 && height > 0 ? `${width}×${height}` : 'Unknown',
+    screenResolution: screenW > 0 && screenH > 0 ? `${screenW}×${screenH}` : 'Unknown',
     pixelRatio: Number(dpr.toFixed(2)),
+    touchPoints,
     timezone,
     connectionType: conn?.effectiveType ? conn.effectiveType.toUpperCase() : null,
     downlinkMbps: typeof conn?.downlink === 'number' && Number.isFinite(conn.downlink) ? Number(conn.downlink.toFixed(1)) : null,
@@ -373,7 +445,7 @@ export function isAndroidDeviceMeta(platform: string, browser = '', deviceName =
   if (/Android/i.test(platform) || ANDROID_MODEL_OR_HINT_RE.test(combined)) {
     return true;
   }
-  if (/Linux\s+(?:arm|aarch64)/i.test(platform) && !/Ubuntu|Debian|Fedora|Arch|Raspberry|CrOS/i.test(combined)) {
+  if (/Linux\s+(?:arm|aarch64)/i.test(platform) && !/\b(?:Ubuntu|Debian|Fedora|Arch|Raspberry|CrOS)\b/i.test(combined)) {
     return true;
   }
   return false;
@@ -383,29 +455,42 @@ export function normalizeDeviceRecord(data: Record<string, unknown>): {
   deviceName: string;
   platform: string;
   browser: string;
+  deviceType?: DeviceCategory;
 } {
   const rawName = String(data.deviceName || data.name || data.model || data.deviceModel || '').trim();
   const rawPlatform = String(data.platform || data.os || data.osName || '').trim();
   const rawOsVer = String(data.osVersion || data.androidVersion || '').trim();
   const rawBrowser = String(data.browser || data.client || data.appName || '').trim();
   const rawModel = String(data.model || data.deviceModel || '').trim();
-  const rawDeviceType = String(data.deviceType || data.formFactor || '').trim();
+  const rawDeviceType = String(data.deviceType || data.formFactor || '').trim().toLowerCase();
 
+  const combinedHints = `${rawPlatform} ${rawBrowser} ${rawName} ${rawModel} ${rawDeviceType} ${rawOsVer}`;
   const isAndroid =
     isAndroidDeviceMeta(rawPlatform, rawBrowser, `${rawName} ${rawModel} ${rawDeviceType}`) ||
     /android/i.test(rawOsVer);
+  const isIpad = /\b(?:iPad|iPadOS)\b/i.test(combinedHints);
+  const isIos = !isIpad && /^(?:ios|iphone|ipod)$/i.test(rawPlatform);
 
-  let platform = rawPlatform || 'Unknown';
+  let platform = rawPlatform;
   if (isAndroid) {
     const verMatch = rawPlatform.match(/Android\s+(\d{1,2})/i) || rawOsVer.match(/^(\d{1,2})/);
     platform = verMatch?.[1] ? `Android ${verMatch[1]}` : 'Android';
-  } else if (/^(?:ios|iphone|ipad|ipados)$/i.test(rawPlatform)) {
+  } else if (isIpad) {
+    platform = 'iPadOS';
+  } else if (isIos) {
     platform = 'iOS';
+  } else if (/^\s*(?:Unknown)?\s*$/i.test(platform)) {
+    if (/\bCrOS|ChromeOS\b/i.test(combinedHints)) platform = 'ChromeOS';
+    else if (/\bWindows\b/i.test(combinedHints)) platform = 'Windows';
+    else if (/\bmacOS|Mac\s*OS|MacBook\b/i.test(combinedHints)) platform = 'macOS';
+    else if (/\bLinux\b/i.test(combinedHints)) platform = 'Linux';
+    else if (/\biPhone|iPod|iOS\b/i.test(combinedHints)) platform = 'iOS';
+    else platform = 'Unknown';
   }
 
   let browser = rawBrowser;
   if (!browser) {
-    browser = isAndroid ? 'Android App' : 'Browser';
+    browser = isAndroid ? 'Android App' : isIpad || isIos ? 'Mobile Browser' : 'Browser';
   } else if (isAndroid && /^(?:browser|web browser)$/i.test(browser) && rawModel) {
     browser = 'Android App';
   }
@@ -414,16 +499,29 @@ export function normalizeDeviceRecord(data: Record<string, unknown>): {
   if (!deviceName || (isAndroid && /^(?:web browser|unknown)$/i.test(deviceName))) {
     if (rawModel) {
       deviceName = `${rawModel}${browser ? ` (${browser.replace(/\s+\d+(?:\.\d+)?$/, '')})` : ''}`;
-    } else if (isAndroid) {
+    } else if (isAndroid || isIpad || isIos) {
       deviceName = `${browser.replace(/\s+\d+(?:\.\d+)?$/, '')} on ${platform}`;
     } else {
       deviceName = 'Web Browser';
     }
-  } else if (isAndroid && /^(?:Chrome|Edge|Firefox|Opera|Brave)\s+on\s+Linux$/i.test(deviceName)) {
+  } else if (isAndroid && /^(?:Chrome|Edge|Firefox|Opera|Brave|Samsung Internet)\s+on\s+Linux$/i.test(deviceName)) {
     deviceName = deviceName.replace(/\son\s+Linux$/i, ` on ${platform}`);
+  } else if (isIpad && /\bon\s+macOS$/i.test(deviceName)) {
+    deviceName = deviceName.replace(/\s+on\s+macOS$/i, ' on iPadOS');
   }
 
-  return { deviceName, platform, browser };
+  const explicitType: DeviceCategory | undefined =
+    rawDeviceType === 'mobile' || rawDeviceType === 'tablet' || rawDeviceType === 'desktop'
+      ? rawDeviceType
+      : rawDeviceType === 'pc' || rawDeviceType === 'laptop' || rawDeviceType === 'workstation'
+        ? 'desktop'
+        : rawDeviceType === 'phone' || rawDeviceType === 'smartphone'
+          ? 'mobile'
+          : undefined;
+
+  const deviceType = classifyDeviceCategory(platform, browser, deviceName, explicitType);
+
+  return { deviceName, platform, browser, deviceType };
 }
 
 export function isDeviceFunctional(device: DeviceSession): boolean {
@@ -454,11 +552,33 @@ export function isDeviceFunctional(device: DeviceSession): boolean {
   return true;
 }
 
+export function isDeviceLive(
+  device: DeviceSession,
+  currentDeviceId: string,
+  clientOnline: boolean,
+  nowMs: number = Date.now(),
+  serverTimeOffsetMs = 0,
+): boolean {
+  if (!isDeviceFunctional(device)) {
+    return false;
+  }
+  if (device.id === currentDeviceId) {
+    return clientOnline;
+  }
+  if (!device.isOnline || !device.lastActiveAt) {
+    return false;
+  }
+  const adjustedNowMs = nowMs - serverTimeOffsetMs;
+  const ageMs = adjustedNowMs - device.lastActiveAt.getTime();
+  return ageMs <= DEVICE_LIVE_WINDOW_MS;
+}
+
 export function isDeviceActiveAndFunctional(
   device: DeviceSession,
   currentDeviceId: string,
   clientOnline: boolean,
   nowMs: number = Date.now(),
+  serverTimeOffsetMs = 0,
 ): boolean {
   if (!isDeviceFunctional(device)) {
     return false;
@@ -472,7 +592,8 @@ export function isDeviceActiveAndFunctional(
   if (!device.lastActiveAt) {
     return false;
   }
-  const ageMs = nowMs - device.lastActiveAt.getTime();
+  const adjustedNowMs = nowMs - serverTimeOffsetMs;
+  const ageMs = adjustedNowMs - device.lastActiveAt.getTime();
   return ageMs <= DEVICE_ACTIVE_WINDOW_MS;
 }
 
@@ -489,4 +610,5 @@ export function sortActiveDevices(
     return tb - ta;
   });
 }
+
 

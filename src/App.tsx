@@ -69,11 +69,17 @@ function CadenceWorkspace() {
     () =>
       sortActiveDevices(
         workspace.devices.filter((d) =>
-          isDeviceActiveAndFunctional(d, workspace.currentDeviceId, telemetry.clientDevice.online, deviceNowMs)
+          isDeviceActiveAndFunctional(
+            d,
+            workspace.currentDeviceId,
+            telemetry.clientDevice.online,
+            deviceNowMs,
+            workspace.serverTimeOffsetMs
+          )
         ),
         workspace.currentDeviceId
       ),
-    [workspace.devices, workspace.currentDeviceId, telemetry.clientDevice.online, deviceNowMs]
+    [workspace.devices, workspace.currentDeviceId, workspace.serverTimeOffsetMs, telemetry.clientDevice.online, deviceNowMs]
   );
 
   const adaptiveTheme = useMemo(
@@ -292,7 +298,7 @@ function CadenceWorkspace() {
           : t.nav.moodCalm;
 
   return (
-    <div className="min-h-screen cadence-frame-shell text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="min-h-screen overflow-x-clip cadence-frame-shell text-slate-900 dark:text-slate-100 flex flex-col">
       <div className="sticky top-0 z-40 cadence-top-ribbon shrink-0" aria-hidden="true" />
       {/* Top Bar: 3-Zone Contract without duplicate nav tabs */}
       <header className="sticky top-[4px] z-30 h-16 px-4 sm:px-6 cadence-frame-header backdrop-blur-md border-b flex items-center justify-between gap-8">
@@ -350,7 +356,7 @@ function CadenceWorkspace() {
           id="cadence-sidebar"
           className={`${
             mobileMenuOpen ? 'fixed inset-y-[68px] left-0 z-40 flex shadow-xl cadence-frame-sidebar-mobile' : 'hidden'
-          } overflow-y-auto overscroll-contain lg:sticky lg:top-[68px] lg:h-[calc(100vh-68px)] lg:flex flex-col justify-between w-64 shrink-0 lg:bg-transparent border-r cadence-frame-sidebar p-4 sm:p-5 gap-6`}
+          } overflow-y-auto overscroll-contain lg:sticky lg:top-[68px] lg:h-[calc(100dvh-68px)] lg:flex flex-col justify-between w-64 shrink-0 lg:bg-transparent border-r cadence-frame-sidebar p-4 sm:p-5 gap-6`}
         >
           <div className="space-y-5">
             <nav className="space-y-1.5" aria-label="Workspace sections">
@@ -643,6 +649,9 @@ function CadenceWorkspace() {
                 thresholdEvents={telemetry.thresholdEvents}
                 onClearThresholdEvents={telemetry.clearThresholdEvents}
                 clientDevice={telemetry.clientDevice}
+                devices={activeDevices}
+                userSignedIn={Boolean(workspace.user)}
+                onOpenDevices={() => selectTab('devices')}
               />
             )}
 
@@ -655,6 +664,7 @@ function CadenceWorkspace() {
                 deviceSyncError={workspace.deviceSyncError}
                 devices={workspace.devices}
                 currentDeviceId={workspace.currentDeviceId}
+                serverTimeOffsetMs={workspace.serverTimeOffsetMs}
                 clientDevice={telemetry.clientDevice}
                 tasks={workspace.tasks}
                 securityScans={workspace.securityScans}
@@ -672,6 +682,7 @@ function CadenceWorkspace() {
                 clientDevice={telemetry.clientDevice}
                 devices={workspace.devices}
                 currentDeviceId={workspace.currentDeviceId}
+                serverTimeOffsetMs={workspace.serverTimeOffsetMs}
                 snapshot={telemetry.snapshot}
                 thresholds={telemetry.thresholds}
                 securityScans={workspace.securityScans}

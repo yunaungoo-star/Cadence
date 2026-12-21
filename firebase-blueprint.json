@@ -166,6 +166,11 @@
           "maxLength": 64,
           "description": "Browser engine name."
         },
+        "deviceType": {
+          "type": "string",
+          "enum": ["mobile", "tablet", "desktop"],
+          "description": "Optional device form-factor category (mobile, tablet, or desktop/PC)."
+        },
         "cpuCores": {
           "type": "number",
           "description": "Logical CPU cores reported by navigator.hardwareConcurrency."

@@ -2035,7 +2035,7 @@ export const LiveDashboardView: React.FC<LiveDashboardViewProps> = ({
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 cadence-bar-sheen transition-all duration-300"
+                      className="h-full rounded-full bg-gradient-to-r from-cyan-500 via-teal-400 to-emerald-500 cadence-bar-sheen transition-all duration-300"
                       style={{
                         width: `${
                           snapshot.memory.process.heapTotalBytes > 0

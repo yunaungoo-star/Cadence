@@ -2,8 +2,8 @@ import type { TelemetryThresholds } from '@/src/hooks/useSystemTelemetry';
 import type { SecurityScanReport, SystemSnapshot, TaskItem } from '@/src/types/app';
 
 export type ThemeAppearance = 'light' | 'dark';
-export type ThemePreset = 'adaptive' | 'cobalt' | 'emerald' | 'indigo' | 'amber' | 'rose';
-export type ResolvedPalette = 'fuchsia' | 'cobalt' | 'emerald' | 'indigo' | 'amber' | 'rose' | 'crimson';
+export type ThemePreset = 'adaptive' | 'azure' | 'mint' | 'orchid' | 'sunset' | 'berry';
+export type ResolvedPalette = 'aurora' | 'azure' | 'mint' | 'orchid' | 'sunset' | 'berry' | 'ruby';
 
 export const THEME_APPEARANCE_KEY = 'cadence_theme';
 export const THEME_PRESET_KEY = 'cadence_theme_preset';
@@ -15,25 +15,38 @@ export interface ThemeSwatchOption {
 }
 
 export const THEME_SWATCHES: ThemeSwatchOption[] = [
-  { id: 'cobalt', swatchHex: '#2563eb', swatchEndHex: '#0284c7' },
-  { id: 'emerald', swatchHex: '#059669', swatchEndHex: '#14b8a6' },
-  { id: 'indigo', swatchHex: '#4f46e5', swatchEndHex: '#818cf8' },
-  { id: 'amber', swatchHex: '#d97706', swatchEndHex: '#fbbf24' },
-  { id: 'rose', swatchHex: '#e11d48', swatchEndHex: '#fb7185' },
+  { id: 'azure', swatchHex: '#0066ff', swatchEndHex: '#00d2ff' },
+  { id: 'mint', swatchHex: '#00a86b', swatchEndHex: '#2ee59d' },
+  { id: 'orchid', swatchHex: '#7c3aed', swatchEndHex: '#ec4899' },
+  { id: 'sunset', swatchHex: '#f97316', swatchEndHex: '#facc15' },
+  { id: 'berry', swatchHex: '#e11d74', swatchEndHex: '#ff7a59' },
 ];
 
 const META_THEME_COLORS: Record<ResolvedPalette, { light: string; dark: string }> = {
-  cobalt: { light: '#cfe2ff', dark: '#070d1c' },
-  emerald: { light: '#c7f4df', dark: '#04130d' },
-  indigo: { light: '#d9defe', dark: '#080a1e' },
-  amber: { light: '#fde4ad', dark: '#150e04' },
-  rose: { light: '#fdd2db', dark: '#240c16' },
-  crimson: { light: '#fed3d3', dark: '#170808' },
-  fuchsia: { light: '#f5d0fe', dark: '#16071c' },
+  aurora: { light: '#c8f5f0', dark: '#04151a' },
+  azure: { light: '#cce6ff', dark: '#041024' },
+  mint: { light: '#c5f7df', dark: '#041710' },
+  orchid: { light: '#ead6ff', dark: '#140821' },
+  sunset: { light: '#ffe6bd', dark: '#1c0f04' },
+  berry: { light: '#ffd4e6', dark: '#240b18' },
+  ruby: { light: '#ffd4d4', dark: '#1d070a' },
+};
+
+const LEGACY_PRESET_MAP: Record<string, ThemePreset> = {
+  cobalt: 'azure',
+  ocean: 'azure',
+  emerald: 'mint',
+  sage: 'mint',
+  indigo: 'orchid',
+  plum: 'orchid',
+  amber: 'sunset',
+  copper: 'sunset',
+  rose: 'berry',
+  coral: 'berry',
 };
 
 export function getThemeMetaColor(palette: ResolvedPalette, appearance: ThemeAppearance): string {
-  return META_THEME_COLORS[palette]?.[appearance] ?? META_THEME_COLORS.fuchsia[appearance];
+  return META_THEME_COLORS[palette]?.[appearance] ?? META_THEME_COLORS.aurora[appearance];
 }
 
 export function loadInitialAppearance(): ThemeAppearance {
@@ -51,13 +64,16 @@ export function loadInitialPreset(): ThemePreset {
     const saved = localStorage.getItem(THEME_PRESET_KEY);
     if (
       saved === 'adaptive' ||
-      saved === 'cobalt' ||
-      saved === 'emerald' ||
-      saved === 'indigo' ||
-      saved === 'amber' ||
-      saved === 'rose'
+      saved === 'azure' ||
+      saved === 'mint' ||
+      saved === 'orchid' ||
+      saved === 'sunset' ||
+      saved === 'berry'
     ) {
       return saved;
+    }
+    if (saved && saved in LEGACY_PRESET_MAP) {
+      return LEGACY_PRESET_MAP[saved];
     }
   } catch {
     // ignore storage errors
@@ -98,7 +114,7 @@ export function resolveAdaptiveTheme(
     mem >= Math.min(96, thresholds.memWarning + 12) ||
     latestScan?.overallStatus === 'at_risk'
   ) {
-    return { palette: 'crimson', moodKey: 'critical' };
+    return { palette: 'ruby', moodKey: 'critical' };
   }
 
   const todayIso = getTodayIso();
@@ -107,13 +123,13 @@ export function resolveAdaptiveTheme(
   );
 
   if (cpu >= thresholds.cpuWarning || mem >= thresholds.memWarning || hasOverdue) {
-    return { palette: 'amber', moodKey: 'elevated' };
+    return { palette: 'sunset', moodKey: 'elevated' };
   }
 
   const hasInProgress = tasks.some((task) => !task.archived && task.status === 'in_progress');
   if (hasInProgress) {
-    return { palette: 'fuchsia', moodKey: 'focus' };
+    return { palette: 'aurora', moodKey: 'focus' };
   }
 
-  return { palette: 'fuchsia', moodKey: 'calm' };
+  return { palette: 'aurora', moodKey: 'calm' };
 }

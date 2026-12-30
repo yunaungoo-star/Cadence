@@ -459,7 +459,7 @@ export const SystemTelemetryView: React.FC<SystemTelemetryViewProps> = ({
           </div>
           <div className="mt-2.5 h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all duration-300"
+              className="h-full rounded-full bg-gradient-to-r from-cyan-500 via-teal-400 to-emerald-500 transition-all duration-300"
               style={{ width: `${Math.min(100, Math.max(4, (elMeanMs / 50) * 100))}%` }}
             />
           </div>

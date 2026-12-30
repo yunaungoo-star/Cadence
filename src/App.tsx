@@ -275,17 +275,17 @@ function CadenceWorkspace() {
   };
 
   const swatchLabelMap: Record<Exclude<ThemePreset, 'adaptive'>, string> = {
-    cobalt: t.nav.themeCobalt,
-    emerald: t.nav.themeEmerald,
-    indigo: t.nav.themeIndigo,
-    amber: t.nav.themeAmber,
-    rose: t.nav.themeRose,
+    azure: t.nav.themeAzure,
+    mint: t.nav.themeMint,
+    orchid: t.nav.themeOrchid,
+    sunset: t.nav.themeSunset,
+    berry: t.nav.themeBerry,
   };
 
   const paletteLabelMap: Record<ResolvedPalette, string> = {
     ...swatchLabelMap,
-    fuchsia: t.nav.themeFuchsia,
-    crimson: t.nav.themeCrimson,
+    aurora: t.nav.themeAurora,
+    ruby: t.nav.themeRuby,
   };
 
   const liveMoodLabel =
@@ -483,7 +483,7 @@ function CadenceWorkspace() {
                   className={`px-2.5 py-1 min-h-[28px] text-[11px] font-medium rounded-md border transition-all whitespace-nowrap shrink-0 ${
                     themePreset === 'adaptive'
                       ? 'text-white border-white/25 shadow-xs'
-                      : 'bg-fuchsia-50/90 dark:bg-fuchsia-950/45 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-300/80 dark:border-fuchsia-700/70 hover:bg-fuchsia-100/90 dark:hover:bg-fuchsia-900/50'
+                      : 'bg-gradient-to-r from-cyan-50 to-emerald-50 dark:from-cyan-950/60 dark:to-emerald-950/50 text-teal-800 dark:text-cyan-300 border-cyan-300/80 dark:border-cyan-700/70 hover:from-cyan-100 hover:to-emerald-100 dark:hover:from-cyan-900/60 dark:hover:to-emerald-900/55'
                   }`}
                 >
                   {t.nav.themeLive}
@@ -523,7 +523,7 @@ function CadenceWorkspace() {
             >
               <span className="flex items-center gap-2">
                 {theme === 'light' ? (
-                  <Moon className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <Moon className="w-4 h-4 text-violet-600 dark:text-violet-400" />
                 ) : (
                   <Sun className="w-4 h-4 text-amber-500" />
                 )}
